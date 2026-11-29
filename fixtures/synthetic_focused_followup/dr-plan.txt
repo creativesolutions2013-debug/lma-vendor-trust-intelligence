@@ -1,0 +1,7 @@
+Recovery plan
+Service: Synthetic Analytics
+Environment: production
+Observation date: 2026-11-28
+Target RTO 120 minutes and RPO 30 minutes.
+No completed recovery exercise record is supplied.
+Fictional policy targets are not operating proof.

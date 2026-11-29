@@ -1,0 +1,8 @@
+DR exercise results
+Service: Synthetic Analytics
+Environment: production
+Observation date: 2026-11-28
+Recovery exercise completed.
+Achieved RTO 210 minutes and RPO 45 minutes.
+Identity provider participated in this corrective recovery exercise.
+These fictional statements require analyst interpretation of service coverage and do not supersede earlier evidence automatically.

@@ -12,6 +12,11 @@ The existing application provides a working foundation for vendor risk managemen
 
 ## Try an assessment with your own synthetic files
 
+For source-cited TLS/DR evaluation, one analyst-confirmed focused question and a
+scoped synthetic vendor response through reassessment/report/resume, see
+[M7 Phase 8](docs/M7_Phase8_Captured_Evidence_and_Focused_Followup.md).
+All technical meanings remain unconfirmed; production access stays disabled.
+
 For the local, separately authenticated vendor → analyst handoff, see
 [M7 Phase 7](docs/M7_Phase7_Scoped_Synthetic_Vendor_Submission.md). Vendor delivery
 is pending in memory until an analyst explicitly captures and appends it to the

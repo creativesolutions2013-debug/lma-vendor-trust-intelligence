@@ -12,6 +12,7 @@ import json
 import re
 
 from src.assessment_worklist import NeedReview
+from src.focused_followup import current_followup, stale_active_followup_requirements, validate_followup
 from src.guided_assessment_demo import (
     ACTIONS, DemoAction, DemoCitation, DemoCompletion, SourceRole,
     complete_review, completion_is_current,
@@ -25,6 +26,7 @@ MAX_STATE_BYTES = 65536
 MAX_SOURCES = 4
 MAX_ACTIONS = 16
 MAX_NEED_REVIEWS = 32
+MAX_FOLLOWUPS = MAX_ACTIONS
 ENGINE_VERSION = "upload-assessment-v1"
 _INTAKE_FIELDS = (
     "assessment_id", "vendor", "service", "use_case", "data", "access", "criticality",
@@ -123,10 +125,13 @@ def _citation(value):
 
 
 def _validate(packet):
-    _keys(packet, _FIELDS)
-    if (type(packet["schema_version"]) is not int or packet["schema_version"] != 1
+    if type(packet) is not dict:
+        raise ValueError("Unsupported assessment-state fields.")
+    version = packet.get("schema_version")
+    if (type(version) is not int or version not in (1, 2)
             or packet["engine_version"] != ENGINE_VERSION):
         raise ValueError("Unsupported assessment-state version.")
+    _keys(packet, _FIELDS if version == 1 else (*_FIELDS, "followups"))
     intake = _intake(packet)
     _list(packet["sources"], MAX_SOURCES)
     if not packet["sources"]:
@@ -182,6 +187,24 @@ def _validate(packet):
         _list(action["citations"], 32)
         for citation in action["citations"]:
             _citation(citation)
+    if version == 2:
+        _list(packet["followups"], MAX_FOLLOWUPS)
+        fingerprints = set()
+        last_index = -1
+        for value in packet["followups"]:
+            record = validate_followup(value)
+            fingerprint = record["request_fingerprint"]
+            index = record["action_index"]
+            if fingerprint in fingerprints or index <= last_index or index >= len(packet["actions"]):
+                raise ValueError("Duplicate or unlinked follow-up history.")
+            action = packet["actions"][index]
+            if (action["action"] != "Request Evidence"
+                    or action["requirement_id"] != record["requirement_id"]
+                    or action["fingerprint"] != record["row_fingerprint"]
+                    or action["recorded_at"] != record["action_recorded_at"]):
+                raise ValueError("Follow-up history differs from its analyst action.")
+            fingerprints.add(fingerprint)
+            last_index = index
     _list(packet["need_reviews"], MAX_NEED_REVIEWS)
     need_ids = set()
     for review in packet["need_reviews"]:
@@ -288,6 +311,7 @@ class RestoredAssessmentState:
     actions: tuple[DemoAction, ...]
     completion: DemoCompletion | None
     completion_stale: bool
+    followups: tuple[dict, ...] = ()
 
 
 def restore_state(packet, custody_results, *, as_of):
@@ -313,14 +337,16 @@ def restore_state(packet, custody_results, *, as_of):
         for citation in action["citations"])}) for action in packet["actions"])
     intake = replace(saved_intake, as_of=as_of)
     model = build_assessment(intake, tuple(uploads), need_reviews=reviews)
+    followups = tuple(packet.get("followups", ()))
     completion, stale = None, False
     if packet["completion"] is not None:
         rebuilt = complete_review(model, actions)
-        if rebuilt.fingerprint == packet["completion"]["fingerprint"]:
+        if (rebuilt.fingerprint == packet["completion"]["fingerprint"]
+                and not stale_active_followup_requirements(model, actions, followups)):
             completion = replace(rebuilt, completed_at=packet["completion"]["completed_at"])
         else:
             stale = True
-    return RestoredAssessmentState(intake, tuple(uploads), model, actions, completion, stale)
+    return RestoredAssessmentState(intake, tuple(uploads), model, actions, completion, stale, followups)
 
 
 def with_review_state(packet, model, actions, completion):
@@ -346,3 +372,21 @@ def with_review_state(packet, model, actions, completion):
     packet["completion"] = ({"completed_at": completion.completed_at, "fingerprint": completion.fingerprint}
                             if completion is not None else None)
     return parse_state(encode_state(packet))
+
+
+def append_followup_state(packet, model, actions, record):
+    """Append an explicit current request while preserving inert history.
+
+    Version 1 packets remain untouched until this native command promotes one
+    new revision. Neither parsing legacy annotations nor resuming them creates a
+    focused request. The old completion remains visible as historical context.
+    """
+    record = validate_followup(record)
+    if current_followup(model, actions, (record,), record["requirement_id"]) != record:
+        raise ValueError("A current recorded follow-up is required.")
+    previous = parse_state(encode_state(packet))
+    updated = with_review_state(previous, model, actions, None)
+    updated["completion"] = previous["completion"]
+    updated["schema_version"] = 2
+    updated["followups"] = [*previous.get("followups", ()), record]
+    return parse_state(encode_state(updated))

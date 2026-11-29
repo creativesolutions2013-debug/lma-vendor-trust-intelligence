@@ -16,8 +16,10 @@ from sqlalchemy import and_, func, insert, select
 from src.assessment_evidence_access import EvidenceReadRequest, _positive_id
 from src.authz import PERMISSION_ASSESSMENT_MANAGE, PERMISSION_EVIDENCE_READ
 from src.db import Assessment, Engagement, Organization, SyntheticAssessmentRevision, SyntheticEvidenceObject, Vendor
-from src.guided_assessment_demo import complete_review, report_payload, source_role
+from src.guided_assessment_demo import active_actions, complete_review, report_payload, source_role
 from src.guided_assessment_package import assessment_package
+from src.focused_followup import current_followup, record_followup, stale_active_followup_requirements
+from src.resumable_assessment_state import append_followup_state
 from src.resumable_assessment_state import (
     MAX_STATE_BYTES, encode_draft, encode_state, parse_state, restore_state, with_review_state,
 )
@@ -41,6 +43,85 @@ def _id(value):
 
 def _counter(value):
     return type(value) is int and 0 <= value < 2**31 - 1
+
+
+def _focused_report_currentness(payload, restored):
+    """Derive live report labels without rewriting any saved question/history.
+
+    The base annotation contract predates generated follow-up wording. A source-
+    current insufficiency judgment cannot silently reapprove an older generated
+    question after its generator or meaning changes. A new explicit manual
+    Request Evidence may still authorize that exact wording independently.
+    """
+    model, actions, records = restored.model, restored.actions, restored.followups
+    stale_active = stale_active_followup_requirements(model, actions, records)
+    latest = {action.requirement_id: (index, action) for index, action in enumerate(actions)}
+    active = active_actions(model, actions)
+    current = {rid: current_followup(model, actions, records, rid)
+               for rid in {record["requirement_id"] for record in records}}
+    indexed = {record["action_index"] for record in records}
+    obsolete_questions = {}
+    for record in records:
+        rid, question = record["requirement_id"], record["question"]
+        if current[rid] is not None and current[rid]["question"] == question:
+            continue
+        selected = latest.get(rid)
+        if selected is not None:
+            index, action = selected
+            if (index not in indexed and action in active and action.action == "Request Evidence"
+                    and action.rationale == question):
+                continue  # Exact fresh human wording; confers no focused invitation authority.
+        obsolete_questions.setdefault(rid, set()).add(question)
+
+    def obsolete(rid, text):
+        return text in obsolete_questions.get(rid, ())
+
+    guidance = ("Re-review the prior generated question against the current source evidence and customer "
+        "threshold before requesting evidence again. Its exact prior wording remains in follow-up history.")
+    for action in payload["analyst_actions"]:
+        if action["requirement_id"] in stale_active and action["active"]:
+            action.update(status="Stale context", active=False,
+                          currentness_reason="Generated question requires a new analyst review.")
+    for review in payload["evidence_gap_reviews"]:
+        rid = review["requirement_id"]
+        if rid in stale_active or obsolete(rid, review["rationale"]):
+            review.update(status="Stale context", active=False,
+                          currentness_reason="Historical generated-question wording requires re-review.")
+    required = set(stale_active)
+    for row in payload["requirements"]:
+        rid = row["requirement_id"]
+        presentation = row.get("presentation") or {}
+        if (rid in stale_active or obsolete(rid, row["next_action"])
+                or obsolete(rid, presentation.get("next_action"))
+                or any(obsolete(rid, need["rationale"]) for need in row["needs"])):
+            required.add(rid)
+            row["next_action"] = guidance
+            if row.get("presentation"):
+                row["presentation"]["next_action"] = guidance
+            for need in row["needs"]:
+                if rid in stale_active or obsolete(rid, need["rationale"]):
+                    need.update(historical_rationale=need["rationale"], rationale=guidance)
+    retained = []
+    for request in payload["targeted_requests"]:
+        affected = {rid for rid in request["requirement_ids"]
+                    if rid in stale_active or obsolete(rid, request["question"])}
+        if affected:
+            required.update(affected)
+        else:
+            retained.append(request)
+    withheld = len(payload["targeted_requests"]) - len(retained)
+    payload["targeted_requests"] = retained
+    payload["focused_followup_re_review_required"] = sorted(stale_active)
+    payload["withheld_stale_focused_request_requirements"] = sorted(required)
+    payload["question_metrics"].update(distinct_targeted_requests=len(retained),
+        withheld_stale_focused_requests=withheld,
+        requirements_awaiting_focused_re_review=len(stale_active))
+    if withheld:
+        payload["targeted_request_count_label"] = (f"{len(retained)} current evidence-request drafts; "
+            f"{withheld} stale generated questions withheld for re-review — drafts, not sent")
+        payload["question_metrics"]["limitation"] += (
+            " Withheld historical generated questions remain unresolved and are retained in follow-up history.")
+    return payload
 
 
 @dataclass(frozen=True)
@@ -77,6 +158,7 @@ class _Command:
     confirms_insufficiency: bool = False
     receipt: SyntheticEvidenceReceipt | None = None
     handoff_metadata: bytes | None = None
+    draft_fingerprint: str = ""
 
 
 class _RevisionReader(TenantReadService):
@@ -186,6 +268,10 @@ class _RevisionReader(TenantReadService):
         target = metadata["requirement_id"]
         if target not in {control.control_id for control in risk_and_applicability(restored.intake)[2].controls}:
             raise PermissionError("Synthetic delivery requirement is no longer applicable.")
+        if metadata["schema_version"] == 2:
+            from src.focused_followup import current_followup
+            if current_followup(restored.model, restored.actions, restored.followups, target) != metadata["followup"]:
+                raise PermissionError("Focused request no longer matches the current source review.")
         captured = receipt.created_at.astimezone(timezone.utc).date()
         intake = replace(restored.intake, as_of=now.date())
         upload = read_upload(replace(intake, as_of=captured), receipt.document_name, original.content,
@@ -209,10 +295,12 @@ class _RevisionReader(TenantReadService):
         now = self._now(scope)
         if command.operation == "save":
             packet = parse_state(command.draft)
-            if packet["actions"] or packet["need_reviews"] or packet["completion"] is not None:
+            if packet["actions"] or packet["need_reviews"] or packet["completion"] is not None or packet.get("followups"):
                 raise PermissionError("Synthetic assessment unavailable.")
             if previous is not None:
                 packet.update({key: previous[key] for key in ("actions", "need_reviews", "completion")})
+                if previous["schema_version"] == 2:
+                    packet.update(schema_version=2, followups=previous["followups"])
         else:
             if previous is None:
                 raise PermissionError("Synthetic assessment unavailable.")
@@ -222,6 +310,11 @@ class _RevisionReader(TenantReadService):
         restored = self._restore(session, scope, packet, relation, now)
         if command.operation == "resume":
             payload = report_payload(restored.model, restored.actions, restored.completion)
+            from src.focused_followup import draft_followup, followup_history
+            payload["focused_followup_drafts"] = [draft for row in restored.model.worklist.rows
+                if (draft := draft_followup(restored.model, row.requirement_id)) is not None]
+            payload["focused_followups"] = followup_history(restored.model, restored.actions, restored.followups)
+            _focused_report_currentness(payload, restored)
             payload["session_only"] = False
             payload["limitations"] = [
                 "Server-authenticated synthetic service only; production identity, confidential evidence, vendor messages and authoritative risk updates remain disabled."
@@ -252,7 +345,17 @@ class _RevisionReader(TenantReadService):
             return ResumedAssessment(command.assessment_id, latest, head[1], restored.intake, restored.uploads,
                                      restored.model, restored.actions, restored.completion,
                                      restored.completion_stale, payload, package)
-        if command.operation == "review":
+        if command.operation == "request_followup":
+            model, actions, followup = record_followup(
+                restored.model, restored.actions, command.requirement_id,
+                draft_fingerprint=command.draft_fingerprint,
+                rationale=command.rationale,
+                confirms_insufficiency=command.confirms_insufficiency,
+                recorded_at=now.isoformat(),
+                analyst="Server-authorized synthetic reviewer",
+            )
+            packet = append_followup_state(packet, model, actions, followup)
+        elif command.operation == "review":
             model, actions = record_upload_review(
                 restored.model, restored.actions, command.requirement_id, command.action, command.rationale,
                 confirms_insufficiency=command.confirms_insufficiency,
@@ -265,6 +368,8 @@ class _RevisionReader(TenantReadService):
             updated["completion"] = packet["completion"]
             packet = updated
         elif command.operation == "finish":
+            if stale_active_followup_requirements(restored.model, restored.actions, restored.followups):
+                raise PermissionError("Re-review the stale generated question before completing this assessment.")
             completion = replace(complete_review(restored.model, restored.actions), completed_at=now.isoformat())
             packet = with_review_state(packet, restored.model, restored.actions, completion)
         elif command.operation not in ("save", "append_vendor_source"):
@@ -315,6 +420,23 @@ class SyntheticResumableAssessmentService(_SessionLeasedRead):
 
     def finish(self, assessment_id, *, expected_revision):
         return self._command(_Command(assessment_id, "finish", expected_revision))
+
+    def request_followup(self, assessment_id, *, expected_revision, requirement_id,
+                         draft_fingerprint, rationale, confirms_insufficiency=False):
+        """Record one freshly reconstructed question and explicit analyst judgment.
+
+        The browser supplies only a comparison fingerprint, never the question,
+        source facts, follow-up record or tenant authority.
+        """
+        if (type(requirement_id) is not str or not 1 <= len(requirement_id) <= 80
+                or type(draft_fingerprint) is not str
+                or re.fullmatch(r"[0-9a-f]{64}", draft_fingerprint) is None
+                or type(rationale) is not str or not 1 <= len(rationale) <= 1200
+                or type(confirms_insufficiency) is not bool):
+            return None
+        return self._command(_Command(assessment_id, "request_followup", expected_revision,
+            requirement_id=requirement_id, draft_fingerprint=draft_fingerprint,
+            rationale=rationale, confirms_insufficiency=confirms_insufficiency))
 
     def append_vendor_source(self, assessment_id, *, expected_revision, receipt, metadata):
         """Server composition after an authenticated pending delivery is captured.
