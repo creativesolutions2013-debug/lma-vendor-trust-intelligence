@@ -58,6 +58,25 @@ def artifact_manifest(sources, requirement_links):
     return {'synthetic': True, 'artifacts': artifacts}
 
 
+def interpretation_snapshot_html(candidate, context):
+    """Escape an exact review snapshot; historical context is never filled from current policy."""
+    e = lambda value: escape(str(value), quote=True)
+    parts = [f'<p>Interpretation: {e(candidate["dimension"])} = {e(candidate["value"])} '
+        f'· subject {e(candidate["subject"])}</p>',
+        f'<p>{e(candidate["filename"])} · {e(candidate["location"])}</p>',
+        f'<blockquote><pre>{e(candidate["quote"])}</pre></blockquote>',
+        f'<p>Original SHA-256: <code>{e(candidate["content_sha256"])}</code> '
+        f'· source fingerprint <code>{e(candidate["source_fingerprint"])}</code></p>',
+        f'<p>Customer policy: {e(context["customer_policy_id"])} v{e(context["policy_version"])} '
+        f'· threshold: {e(context["threshold"])}</p>',
+        f'<p>Service: {e(context["service"])} · environment: {e(context["environment"])} '
+        f'· evaluation date: {e(context["as_of"])}</p>',
+        f'<p>Uncertainty: {e("; ".join(context["uncertainties"]) or "No additional extraction uncertainty recorded; source authenticity remains unverified.")}</p>']
+    for reason in context['blocking_reasons']:
+        parts.append(f'<p>Confirmation blocked: {e(reason)}</p>')
+    return ''.join(parts)
+
+
 def summary_html(report):
     """Printable HTML with escaped reviewer text and archive-relative source links."""
     e = lambda value: escape(str(value), quote=True)
@@ -118,8 +137,30 @@ def summary_html(report):
     parts.append('<h2>Simulated annotation history (no confirmations or approvals)</h2>')
     for action in report['analyst_actions']:
         parts.append(f'<p>{e(action["requirement_id"])} · {e(action["action"])} · {e(action["status"])} · {e(action["recorded_at"])}: {e(action["rationale"])}</p>')
+    if report.get('interpretation_candidates'):
+        parts.append('<h2>Individual source meaning candidates</h2>')
+        parts.append('<p>Individual meaning review does not establish source authenticity, evidence adequacy, control effectiveness or vendor approval.</p>')
+        for candidate in report['interpretation_candidates']:
+            parts.append(f'<h3>{e(candidate["requirement_id"])} · {e(candidate["status"])}</h3>')
+            if candidate['adverse']:
+                parts.append('<p><strong>Adverse source meaning</strong></p>')
+            parts.append(interpretation_snapshot_html(candidate, candidate))
+    if report.get('interpretation_reviews'):
+        parts.append('<h2>Individual meaning review history</h2>')
+        for review in report['interpretation_reviews']:
+            actor = review['actor']
+            label = {'meaning': 'Confirmed meaning', 'exception': 'Confirmed adverse meaning',
+                     'challenge': 'Challenged interpretation'}[review['action']]
+            parts.extend([f'<h3>{e(review["requirement_id"])} · {e(label)} '
+                f'· {e(review["decision"])} · {e(review["status"])}</h3>',
+                f'<p>{e(review["recorded_at"])} · {e(actor["subject"])} · {e(actor["role"])} '
+                f'· issuer {e(actor["issuer"])}</p>',
+                interpretation_snapshot_html(review['candidate'], review['context']),
+                f'<p>Rationale: {e(review["rationale"])}</p>'])
     if context and context.get('evaluations') is not None:
-        parts.append('<h2>Unconfirmed source-cited threshold comparisons</h2>')
+        parts.append('<h2>Unreviewed extraction preview: hypothetical source-cited threshold comparisons</h2>')
+        parts.append('<p>This preview retains original extraction flags. Individual meaning reviews appear '
+                     'above and do not confirm control outcomes.</p>')
         for evaluation in context['evaluations']:
             parts.append(f'<h3>{e(evaluation["requirement_id"])} · {e(evaluation["status"])}</h3><p>{e(evaluation["threshold"])}</p>')
             for fact in evaluation['facts']:

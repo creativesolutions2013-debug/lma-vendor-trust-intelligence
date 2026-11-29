@@ -210,10 +210,14 @@ def row_fingerprint(model: DemoAssessment, row: WorklistRow):
         # this requirement. Unrelated follow-up must not stale an unchanged review
         # or bypass finding deduplication. Completion still hashes the full report.
         customer_context = dict(customer_context)
-        for field in ("evaluations", "screening"):
+        for field in ("evaluations", "screening", "interpretation_reviews"):
             if field in customer_context:
                 customer_context[field] = [entry for entry in customer_context[field]
                                            if entry["requirement_id"] == row.requirement_id]
+                if field == "interpretation_reviews" and not customer_context[field]:
+                    # A first meaning review must not change untouched legacy
+                    # row hashes merely by adding an empty context field.
+                    customer_context.pop(field)
     return _digest({
         "scope": asdict(model.worklist.scope), "risk_profile": model.risk_profile,
         "inherent_score": model.inherent_score, "risk_drivers": model.risk_drivers,

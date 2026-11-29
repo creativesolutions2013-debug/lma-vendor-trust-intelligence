@@ -12,6 +12,7 @@ import json
 import re
 
 from src.guided_assessment_demo import ACTIONS
+from src.guided_assessment_package import interpretation_snapshot_html
 from src.organization_methodology import OrganizationMethodology
 from src.resumable_assessment import ResumedAssessment, SyntheticResumableAssessmentService
 from src.resumable_assessment_state import encode_draft
@@ -225,6 +226,27 @@ class PilotWorkspace:
         except Exception:
             return False
 
+    def review_interpretation(self, handle, identity, revision, fields):
+        """Submit identifiers for a freshly reconstructed individual source meaning."""
+        try:
+            if not _revision(revision):
+                return False
+            required = {"requirement_id", "bundle_fingerprint", "fact_id", "fact_fingerprint",
+                        "decision", "rationale"}
+            _fields(fields, required | {"confirms_meaning"})
+            if (not required <= set(fields)
+                    or fields["decision"] not in ("supported", "unsupported", "ambiguous")
+                    or not 1 <= len(fields["rationale"]) <= 1200 or not fields["rationale"].strip()
+                    or fields.get("confirms_meaning", "") not in ("", "yes")):
+                return False
+            return self._service(handle, identity).record_interpretation(self._assessment_id,
+                expected_revision=revision, requirement_id=fields["requirement_id"],
+                bundle_fingerprint=fields["bundle_fingerprint"], fact_id=fields["fact_id"],
+                fact_fingerprint=fields["fact_fingerprint"], decision=fields["decision"],
+                rationale=fields["rationale"], confirms_meaning=fields.get("confirms_meaning") == "yes") is not None
+        except Exception:
+            return False
+
     def capture_vendor_submission(self, handle, identity, revision, handoff, invitation_id):
         # Serialize revocation with the entire capture/import outcome. Individual
         # queue lookups cannot authorize a later append after pending intake was
@@ -346,17 +368,19 @@ def _render_threshold_evaluation(row, evaluation, draft, request, csrf, revision
     e = lambda value: escape(str(value), quote=True)
     parts = ['<section class="threshold-evaluation">',
         f'<p><strong>Source-cited evaluation: {e(evaluation["status"])}</strong></p>',
+        '<p>Unreviewed extraction preview only. Individual meaning reviews are recorded separately below; '
+        'these technical comparisons remain hypothetical.</p>',
         f'<p>Policy {e(row["customer_policy_id"])} v{e(row["policy_version"])} · '
         f'{e(row["scope"])} · freshness limit {e(row["max_age_days"])} days.</p>',
         '<p>Control existence, method and enforcement are source claims. Technical comparisons below '
         'do not confirm implementation, operating effectiveness or complete service coverage.</p>',
-        f'<details><summary>{len(evaluation["facts"])} unconfirmed technical candidates and source context</summary>']
+        f'<details><summary>{len(evaluation["facts"])} hypothetical technical comparisons and source context</summary>']
     for fact in evaluation['facts']:
         artifact = artifacts.get(fact['document_id'])
         parts.extend([f'<p><strong>{e(fact["dimension"])}</strong> · {e(fact["comparison"])} '
             f'· subject: {e(fact["subject"])}</p>',
             f'<p>{e(fact["filename"])} · {e(fact["location"])} · '
-            + ('eligible for hypothetical comparison; meaning unconfirmed' if fact['eligible_for_preview']
+            + ('eligible for hypothetical comparison; see individual meaning review below' if fact['eligible_for_preview']
                else 'requires source/context review before comparison') + '</p>',
             f'<blockquote><pre>{e(fact["quote"])}</pre></blockquote>',
             f'<p>Uncertainty: {e("; ".join(fact["uncertainties"]) or "Source meaning and authenticity remain unverified.")}</p>'])
@@ -387,6 +411,33 @@ def _render_threshold_evaluation(row, evaluation, draft, request, csrf, revision
             'I reviewed the current sources and confirm this remaining question is necessary.</label>'
             '<button>Request focused evidence</button></form>')
     parts.append('</section>')
+    return ''.join(parts)
+
+
+def _render_interpretation(candidate, csrf, revision):
+    """Review only a server-rebuilt individual meaning, including adverse claims."""
+    e = lambda value: escape(str(value), quote=True)
+    confirm = 'Confirm adverse meaning' if candidate['adverse'] else 'Confirm meaning'
+    blocked = not candidate['confirmation_allowed']
+    parts = [f'<section class="meaning-candidate" id="meaning-{e(candidate["fact_id"])}">',
+        f'<h4>{e(candidate["dimension"])} · {e(candidate["status"])}</h4>',
+        '<p><strong>Adverse source meaning</strong></p>' if candidate['adverse'] else '',
+        interpretation_snapshot_html(candidate, candidate),
+        '<p>Confirm only what this exact quoted source means. Source authenticity, evidence adequacy, '
+        'whole-control effectiveness and vendor approval require separate review.</p>',
+        '<form method="post" action="/interpretation/review">']
+    for name, value in (('csrf', csrf), ('expected_revision', revision),
+            *((name, candidate[name]) for name in ('requirement_id', 'bundle_fingerprint', 'fact_id', 'fact_fingerprint'))):
+        parts.append(f'<input type="hidden" name="{name}" value="{e(value)}">')
+    parts.extend(['<label>Individual meaning decision <select name="decision">',
+        f'<option value="supported"' + (' disabled' if blocked else '') + f'>{confirm}</option>',
+        '<option value="unsupported">Unsupported</option>',
+        '<option value="ambiguous"' + (' selected' if blocked else '') + '>Ambiguous</option></select></label>',
+        '<label>Meaning review rationale <textarea name="rationale" maxlength="1200" required></textarea></label>',
+        '<label><input type="checkbox" name="confirms_meaning" value="yes"> '
+        'I explicitly confirm this individual quoted meaning only (required for confirmation; '
+        'leave unchecked for Unsupported or Ambiguous).</label>',
+        '<button>Record meaning review</button></form></section>'])
     return ''.join(parts)
 
 
@@ -479,6 +530,7 @@ def render_workspace(intake, result, csrf):
     requests = {item['requirement_id']: item for item in report.get('focused_followups', [])
                 if item['status'] == 'Current'}
     artifacts = {item['document_id']: item for item in report['evidence_manifest']['artifacts']}
+    interpretations = report.get('interpretation_candidates', [])
     for row in report['requirements']:
         opened = ' open' if row['requirement_id'] == default_target else ''
         parts.extend([f'<details{opened}><summary>{e(row["requirement_id"])} · {e(row["outcome"])} '
@@ -489,6 +541,11 @@ def render_workspace(intake, result, csrf):
             parts.append(_render_threshold_evaluation(row, evaluations[row['requirement_id']],
                 drafts.get(row['requirement_id']), requests.get(row['requirement_id']),
                 csrf, revision, artifacts))
+        candidates = [candidate for candidate in interpretations if candidate['requirement_id'] == row['requirement_id']]
+        if candidates:
+            parts.append('<h3>Individual source meaning review</h3>')
+            for candidate in candidates:
+                parts.append(_render_interpretation(candidate, csrf, revision))
         presentation = row.get('presentation') or {}
         if presentation.get('uncertainty'):
             parts.append(f'<p>{e(presentation["uncertainty"])}</p>')
@@ -522,7 +579,8 @@ def render_workspace(intake, result, csrf):
                          f'· {e(request["question"])}</p>')
     parts.extend(['<h2>Record a draft review</h2>',
         '<p>Request Evidence requires your explicit judgment that the current sources are insufficient. '
-        'Accept remains a discussion annotation; no action confirms technical facts or approves a control.</p>',
+        'Accept remains a discussion annotation; these draft actions do not record individual source-meaning '
+        'confirmation or approve a control.</p>',
         f'<form method="post" action="/review">{hidden()}',
         select('requirement_id', 'Review requirement', [(r['requirement_id'], r['requirement_id'])
                                                       for r in report['requirements']], default_target),
@@ -535,6 +593,18 @@ def render_workspace(intake, result, csrf):
     for action in report['analyst_actions']:
         parts.append(f'<p>{e(action["requirement_id"])} · {e(action["action"])} · {e(action["status"])} '
                      f'· {e(action["recorded_at"])}: <span>{e(action["rationale"])}</span></p>')
+    if report.get('interpretation_reviews'):
+        parts.append('<h3>Individual meaning review history</h3>')
+        for review in report['interpretation_reviews']:
+            actor = review['actor']
+            label = {'meaning': 'Confirmed meaning', 'exception': 'Confirmed adverse meaning',
+                     'challenge': 'Challenged interpretation'}[review['action']]
+            parts.extend([f'<article class="meaning-history"><p><strong>{e(review["requirement_id"])} · '
+                f'{e(label)} · {e(review["decision"])} · {e(review["status"])}</strong></p>',
+                f'<p>{e(review["recorded_at"])} · {e(actor["subject"])} · {e(actor["role"])} '
+                f'· issuer {e(actor["issuer"])}</p>',
+                interpretation_snapshot_html(review['candidate'], review['context']),
+                f'<p>Rationale: {e(review["rationale"])}</p></article>'])
     for review in report['evidence_gap_reviews']:
         parts.append(f'<p>Evidence-gap review · {e(review["requirement_id"])} · {e(review["status"])} '
                      f'· {e(review["reviewed_on"])}: <span>{e(review["rationale"])}</span></p>')

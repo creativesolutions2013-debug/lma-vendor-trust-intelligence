@@ -18,8 +18,11 @@ from src.authz import PERMISSION_ASSESSMENT_MANAGE, PERMISSION_EVIDENCE_READ
 from src.db import Assessment, Engagement, Organization, SyntheticAssessmentRevision, SyntheticEvidenceObject, Vendor
 from src.guided_assessment_demo import active_actions, complete_review, report_payload, source_role
 from src.guided_assessment_package import assessment_package
+from src.captured_interpretation_review import (
+    interpretation_history, interpretation_view, record_interpretation,
+)
 from src.focused_followup import current_followup, record_followup, stale_active_followup_requirements
-from src.resumable_assessment_state import append_followup_state
+from src.resumable_assessment_state import append_followup_state, append_interpretation_state
 from src.resumable_assessment_state import (
     MAX_STATE_BYTES, encode_draft, encode_state, parse_state, restore_state, with_review_state,
 )
@@ -159,6 +162,11 @@ class _Command:
     receipt: SyntheticEvidenceReceipt | None = None
     handoff_metadata: bytes | None = None
     draft_fingerprint: str = ""
+    bundle_fingerprint: str = ""
+    fact_id: str = ""
+    fact_fingerprint: str = ""
+    decision: str = ""
+    confirms_meaning: bool = False
 
 
 class _RevisionReader(TenantReadService):
@@ -295,12 +303,15 @@ class _RevisionReader(TenantReadService):
         now = self._now(scope)
         if command.operation == "save":
             packet = parse_state(command.draft)
-            if packet["actions"] or packet["need_reviews"] or packet["completion"] is not None or packet.get("followups"):
+            if (packet["actions"] or packet["need_reviews"] or packet["completion"] is not None
+                    or packet.get("followups") or packet.get("interpretation_reviews")):
                 raise PermissionError("Synthetic assessment unavailable.")
             if previous is not None:
                 packet.update({key: previous[key] for key in ("actions", "need_reviews", "completion")})
-                if previous["schema_version"] == 2:
-                    packet.update(schema_version=2, followups=previous["followups"])
+                if previous["schema_version"] >= 2:
+                    packet.update(schema_version=previous["schema_version"], followups=previous["followups"])
+                if previous["schema_version"] == 3:
+                    packet["interpretation_reviews"] = previous["interpretation_reviews"]
         else:
             if previous is None:
                 raise PermissionError("Synthetic assessment unavailable.")
@@ -314,6 +325,8 @@ class _RevisionReader(TenantReadService):
             payload["focused_followup_drafts"] = [draft for row in restored.model.worklist.rows
                 if (draft := draft_followup(restored.model, row.requirement_id)) is not None]
             payload["focused_followups"] = followup_history(restored.model, restored.actions, restored.followups)
+            payload["interpretation_candidates"] = interpretation_view(restored.model, restored.interpretation_reviews)
+            payload["interpretation_reviews"] = interpretation_history(restored.model, restored.interpretation_reviews)
             _focused_report_currentness(payload, restored)
             payload["session_only"] = False
             payload["limitations"] = [
@@ -345,7 +358,17 @@ class _RevisionReader(TenantReadService):
             return ResumedAssessment(command.assessment_id, latest, head[1], restored.intake, restored.uploads,
                                      restored.model, restored.actions, restored.completion,
                                      restored.completion_stale, payload, package)
-        if command.operation == "request_followup":
+        if command.operation == "interpretation_review":
+            record = record_interpretation(
+                restored.model, restored.interpretation_reviews, command.requirement_id,
+                bundle_fingerprint=command.bundle_fingerprint, fact_id=command.fact_id,
+                fact_fingerprint=command.fact_fingerprint, decision=command.decision,
+                rationale=command.rationale, confirms_meaning=command.confirms_meaning,
+                actor={"issuer": scope.identity.issuer, "subject": scope.identity.principal.subject,
+                       "role": scope.role}, recorded_at=now.isoformat(),
+            )
+            packet = append_interpretation_state(packet, restored.model, record)
+        elif command.operation == "request_followup":
             model, actions, followup = record_followup(
                 restored.model, restored.actions, command.requirement_id,
                 draft_fingerprint=command.draft_fingerprint,
@@ -420,6 +443,27 @@ class SyntheticResumableAssessmentService(_SessionLeasedRead):
 
     def finish(self, assessment_id, *, expected_revision):
         return self._command(_Command(assessment_id, "finish", expected_revision))
+
+    def record_interpretation(self, assessment_id, *, expected_revision, requirement_id,
+                              bundle_fingerprint, fact_id, fact_fingerprint, decision,
+                              rationale, confirms_meaning=False):
+        """Review one freshly reconstructed source meaning under current authority.
+
+        Fingerprints compare what was displayed; the browser supplies neither
+        observations, reviewer identity, classifications nor native history.
+        """
+        if (type(requirement_id) is not str or not 1 <= len(requirement_id) <= 80
+                or type(fact_id) is not str or not 1 <= len(fact_id) <= 200
+                or any(type(value) is not str or re.fullmatch(r"[0-9a-f]{64}", value) is None
+                       for value in (bundle_fingerprint, fact_fingerprint))
+                or type(decision) is not str or decision not in ("supported", "unsupported", "ambiguous")
+                or type(rationale) is not str or not 1 <= len(rationale) <= 1200
+                or type(confirms_meaning) is not bool):
+            return None
+        return self._command(_Command(assessment_id, "interpretation_review", expected_revision,
+            requirement_id=requirement_id, bundle_fingerprint=bundle_fingerprint,
+            fact_id=fact_id, fact_fingerprint=fact_fingerprint, decision=decision,
+            rationale=rationale, confirms_meaning=confirms_meaning))
 
     def request_followup(self, assessment_id, *, expected_revision, requirement_id,
                          draft_fingerprint, rationale, confirms_insufficiency=False):

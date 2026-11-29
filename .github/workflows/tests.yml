@@ -53,6 +53,14 @@ jobs:
       - name: Compile captured-evidence evaluation and focused follow-up before tests
         run: python -m py_compile app.py src/focused_followup.py src/resumable_assessment.py src/resumable_assessment_state.py src/synthetic_analyst_pilot.py src/synthetic_analyst_workspace.py src/synthetic_vendor_handoff.py src/synthetic_handoff_provenance.py src/guided_assessment_package.py tests/test_focused_followup.py tests/test_focused_state.py tests/test_focused_handoff.py tests/test_focused_vendor_journey.py tests/test_focused_upgrade.py
 
+      - name: Compile authenticated source-meaning review before tests
+        run: python -m py_compile app.py src/captured_interpretation_review.py src/focused_followup.py src/guided_assessment_demo.py src/resumable_assessment.py src/resumable_assessment_state.py src/synthetic_analyst_pilot.py src/synthetic_analyst_workspace.py src/guided_assessment_package.py tests/test_captured_interpretation_review.py tests/test_interpretation_state.py tests/test_interpretation_service.py tests/test_interpretation_vendor_journey.py
+
+      - name: Verify authenticated meaning review and focused response journey
+        env:
+          LMA_REQUIRE_BROWSER_TESTS: "1"
+        run: pytest -q tests/test_captured_interpretation_review.py tests/test_interpretation_state.py tests/test_interpretation_service.py tests/test_interpretation_vendor_journey.py
+
       - name: Verify captured vendor evidence and focused response journey
         env:
           LMA_REQUIRE_BROWSER_TESTS: "1"
@@ -159,6 +167,14 @@ jobs:
 
       - name: Compile captured-evidence evaluation and focused follow-up before tests
         run: python -m py_compile app.py src/focused_followup.py src/resumable_assessment.py src/resumable_assessment_state.py src/synthetic_analyst_pilot.py src/synthetic_analyst_workspace.py src/synthetic_vendor_handoff.py src/synthetic_handoff_provenance.py src/guided_assessment_package.py tests/test_focused_followup.py tests/test_focused_state.py tests/test_focused_handoff.py tests/test_focused_vendor_journey.py tests/test_focused_upgrade.py
+
+      - name: Compile authenticated source-meaning review before tests
+        run: python -m py_compile app.py src/captured_interpretation_review.py src/focused_followup.py src/guided_assessment_demo.py src/resumable_assessment.py src/resumable_assessment_state.py src/synthetic_analyst_pilot.py src/synthetic_analyst_workspace.py src/guided_assessment_package.py tests/test_captured_interpretation_review.py tests/test_interpretation_state.py tests/test_interpretation_service.py tests/test_interpretation_vendor_journey.py
+
+      - name: Verify authenticated meaning review and focused response journey
+        env:
+          LMA_REQUIRE_BROWSER_TESTS: "1"
+        run: pytest -q tests/test_captured_interpretation_review.py tests/test_interpretation_state.py tests/test_interpretation_service.py tests/test_interpretation_vendor_journey.py
 
       - name: Verify captured vendor evidence and focused response journey
         env:

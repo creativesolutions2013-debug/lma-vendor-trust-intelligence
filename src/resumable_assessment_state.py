@@ -12,6 +12,10 @@ import json
 import re
 
 from src.assessment_worklist import NeedReview
+from src.captured_interpretation_review import (
+    MAX_RECORDS as MAX_INTERPRETATION_REVIEWS,
+    apply_review_overlay, interpretation_history, validate_interpretation,
+)
 from src.focused_followup import current_followup, stale_active_followup_requirements, validate_followup
 from src.guided_assessment_demo import (
     ACTIONS, DemoAction, DemoCitation, DemoCompletion, SourceRole,
@@ -128,10 +132,11 @@ def _validate(packet):
     if type(packet) is not dict:
         raise ValueError("Unsupported assessment-state fields.")
     version = packet.get("schema_version")
-    if (type(version) is not int or version not in (1, 2)
+    if (type(version) is not int or version not in (1, 2, 3)
             or packet["engine_version"] != ENGINE_VERSION):
         raise ValueError("Unsupported assessment-state version.")
-    _keys(packet, _FIELDS if version == 1 else (*_FIELDS, "followups"))
+    fields = _FIELDS if version == 1 else (*_FIELDS, "followups")
+    _keys(packet, (*fields, "interpretation_reviews") if version == 3 else fields)
     intake = _intake(packet)
     _list(packet["sources"], MAX_SOURCES)
     if not packet["sources"]:
@@ -187,7 +192,7 @@ def _validate(packet):
         _list(action["citations"], 32)
         for citation in action["citations"]:
             _citation(citation)
-    if version == 2:
+    if version >= 2:
         _list(packet["followups"], MAX_FOLLOWUPS)
         fingerprints = set()
         last_index = -1
@@ -205,6 +210,15 @@ def _validate(packet):
                 raise ValueError("Follow-up history differs from its analyst action.")
             fingerprints.add(fingerprint)
             last_index = index
+    if version == 3:
+        _list(packet["interpretation_reviews"], MAX_INTERPRETATION_REVIEWS)
+        fingerprints = set()
+        for index, value in enumerate(packet["interpretation_reviews"]):
+            record = validate_interpretation(value)
+            fingerprint = record["record_fingerprint"]
+            if record["record_index"] != index or fingerprint in fingerprints:
+                raise ValueError("Duplicate or unordered interpretation history.")
+            fingerprints.add(fingerprint)
     _list(packet["need_reviews"], MAX_NEED_REVIEWS)
     need_ids = set()
     for review in packet["need_reviews"]:
@@ -312,6 +326,7 @@ class RestoredAssessmentState:
     completion: DemoCompletion | None
     completion_stale: bool
     followups: tuple[dict, ...] = ()
+    interpretation_reviews: tuple[dict, ...] = ()
 
 
 def restore_state(packet, custody_results, *, as_of):
@@ -337,6 +352,9 @@ def restore_state(packet, custody_results, *, as_of):
         for citation in action["citations"])}) for action in packet["actions"])
     intake = replace(saved_intake, as_of=as_of)
     model = build_assessment(intake, tuple(uploads), need_reviews=reviews)
+    interpretation_reviews = tuple(packet.get("interpretation_reviews", ()))
+    if interpretation_reviews:
+        model = apply_review_overlay(model, interpretation_reviews)
     followups = tuple(packet.get("followups", ()))
     completion, stale = None, False
     if packet["completion"] is not None:
@@ -346,7 +364,8 @@ def restore_state(packet, custody_results, *, as_of):
             completion = replace(rebuilt, completed_at=packet["completion"]["completed_at"])
         else:
             stale = True
-    return RestoredAssessmentState(intake, tuple(uploads), model, actions, completion, stale, followups)
+    return RestoredAssessmentState(intake, tuple(uploads), model, actions, completion, stale,
+                                   followups, interpretation_reviews)
 
 
 def with_review_state(packet, model, actions, completion):
@@ -387,6 +406,32 @@ def append_followup_state(packet, model, actions, record):
     previous = parse_state(encode_state(packet))
     updated = with_review_state(previous, model, actions, None)
     updated["completion"] = previous["completion"]
-    updated["schema_version"] = 2
+    updated["schema_version"] = max(previous["schema_version"], 2)
     updated["followups"] = [*previous.get("followups", ()), record]
     return parse_state(encode_state(updated))
+
+
+def append_interpretation_state(packet, model, record):
+    """Append one current native meaning review without rewriting prior history.
+
+    Browser declarations never invoke this promotion. The authorized revision
+    service supplies the freshly rebuilt model and server-generated record.
+    Existing completion remains historical until the next explicit finish.
+    """
+    previous = parse_state(encode_state(packet))
+    record = validate_interpretation(record)
+    records = (*previous.get("interpretation_reviews", ()), record)
+    if (type(model) is not UploadAssessment
+            or model.worklist.scope.engagement_id != previous["intake"]["assessment_id"]
+            or model.worklist.scope.as_of < _date(previous["intake"]["as_of"])
+            or record["record_index"] != len(records) - 1
+            or len(records) > MAX_INTERPRETATION_REVIEWS):
+        raise ValueError("Use one new native interpretation review for the current assessment.")
+    overlaid = apply_review_overlay(model, records)
+    if interpretation_history(overlaid, records)[-1]["status"] != "Current":
+        raise ValueError("A current recorded interpretation review is required.")
+    previous["intake"]["as_of"] = overlaid.worklist.scope.as_of.isoformat()
+    previous["schema_version"] = 3
+    previous["followups"] = list(previous.get("followups", ()))
+    previous["interpretation_reviews"] = list(records)
+    return parse_state(encode_state(previous))

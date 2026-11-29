@@ -302,6 +302,8 @@ class PilotApplication:
             success = self.workspace.save(handle, self.identity, revision, fields, files)
         elif path == "/follow-up/request" and not files:
             success = self.workspace.request_followup(handle, self.identity, revision, fields)
+        elif path == "/interpretation/review" and not files:
+            success = self.workspace.review_interpretation(handle, self.identity, revision, fields)
         elif path == "/review" and not files:
             success = self.workspace.review(handle, self.identity, revision, fields)
         elif path == "/finish" and not fields and not files:

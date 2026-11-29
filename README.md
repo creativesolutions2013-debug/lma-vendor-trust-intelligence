@@ -12,6 +12,10 @@ The existing application provides a working foundation for vendor risk managemen
 
 ## Try an assessment with your own synthetic files
 
+For explicit, durable analyst confirmation or challenge of individual captured
+TLS/DR source meanings, see [M7 Phase 9](docs/M7_Phase9_Source_Bound_Analyst_Meaning_Review.md).
+Meaning review remains separate from control adequacy, risk and vendor approval.
+
 For source-cited TLS/DR evaluation, one analyst-confirmed focused question and a
 scoped synthetic vendor response through reassessment/report/resume, see
 [M7 Phase 8](docs/M7_Phase8_Captured_Evidence_and_Focused_Followup.md).

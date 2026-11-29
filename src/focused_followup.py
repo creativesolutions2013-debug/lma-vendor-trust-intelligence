@@ -299,11 +299,23 @@ def draft_followup(model, requirement_id):
         *(issue for source in evaluation["sources"] for issue in source["uncertainties"]),
         *(issue for fact in evaluation["facts"] for issue in fact["uncertainties"])]))
     exercise_ambiguity = _exercise_ambiguity(row, facts) if requirement_id == "BCP-01" else []
+    challenged_ids = {fact_id for entry in model.customer_context.get("interpretation_reviews", ())
+        if entry["requirement_id"] == requirement_id for fact_id in entry["challenged_fact_ids"]}
+    challenged = [fact for fact in evaluation["facts"] if fact["fact_id"] in challenged_ids]
     if exercise_ambiguity:
         uncertainties.append("The source contains multiple exercise/test identifiers; one document does not "
             "establish that completion and achieved metrics belong to the same exercise.")
     incomplete = any("incomplete:" in issue for issue in uncertainties)
-    if incomplete:
+    if challenged_ids:
+        dimensions = ["interpretation_review"]
+        disputed = ", ".join(sorted({fact["dimension"] for fact in challenged}))
+        detail = f" ({disputed})" if disputed and len(disputed) <= 180 else ""
+        question = (f"Reconcile the cited analyst-challenged or ambiguous interpretations{detail} against "
+            "the customer requirement. Explain the disputed statements and provide corrected, current, "
+            "in-scope technical originals with exact endpoint or exercise identity, preserving prior accounts; "
+            "disputed meanings cannot supply evidence dimensions for a narrower request.")
+        uncertainties.append("A current individual analyst challenge prevents relying on the disputed interpretation.")
+    elif incomplete:
         dimensions, question = ["source_context"], ("Provide a complete, current, in-scope technical original for this "
             "requirement and clarify its source context; the retained source exceeds the bounded candidate review "
             "or has incomplete extraction, so a narrower technical request cannot safely be inferred.")
@@ -338,7 +350,7 @@ def draft_followup(model, requirement_id):
     fingerprint = row_fingerprint(model, row)
     draft = {"schema_version": 1, "generator_version": GENERATOR_VERSION,
         "requirement_id": requirement_id, "question": question, "dimensions": dimensions,
-        "citations": _citations(row, evaluation, exercise_ambiguity), "uncertainties": uncertainties,
+        "citations": _citations(row, evaluation, (*challenged, *exercise_ambiguity)), "uncertainties": uncertainties,
         "threshold": mapping.threshold.describe(), "customer_policy_id": mapping.requirement.customer_policy_id,
         "policy_version": mapping.requirement.policy_version, "service": mapping.requirement.service,
         "environment": mapping.requirement.environment, "row_fingerprint": fingerprint}
