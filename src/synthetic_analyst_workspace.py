@@ -455,6 +455,10 @@ def render_workspace(intake, result, csrf):
         f'<details><summary>Saved state fingerprint</summary><code>{e(result.state_sha256)}</code></details>'])
     if result.completion_stale:
         parts.append('<p role="status">Earlier completion is stale. Review the changed context and explicitly finish again.</p>')
+    if report.get('focused_followup_re_review_required'):
+        parts.append('<p role="status">Earlier focused questions need re-review for '
+            + e(', '.join(report['focused_followup_re_review_required']))
+            + '. Review the current proposal and record a new action before finishing.</p>')
     parts.append('<h3>Current original evidence</h3><ul>')
     for upload in result.uploads:
         source = upload.evidence.source
@@ -501,7 +505,9 @@ def render_workspace(intake, result, csrf):
         for limitation in row['limitations']:
             parts.append(f'<p>{e(limitation)}</p>')
         parts.append(f'<p>Next action: {e(row["next_action"])}</p></article></details>')
-    parts.append(f'<details><summary>{len(report["targeted_requests"])} remaining evidence requests — drafts, not sent</summary>')
+    request_count = report.get('targeted_request_count_label',
+        f'{len(report["targeted_requests"])} remaining evidence requests — drafts, not sent')
+    parts.append(f'<details><summary>{e(request_count)}</summary>')
     for request in report['targeted_requests']:
         parts.append(f'<p>{e(request["question"])}</p>')
     parts.append('</details>')
@@ -537,11 +543,12 @@ def render_workspace(intake, result, csrf):
         if review['need_id'] not in linked:
             parts.append(f'<p>Historical unlinked review · {e(review["need_id"])} · not current '
                          f'· {e(review["reviewed_on"])}: {e(review["rationale"])}</p>')
+    finish_disabled = ' disabled' if report.get('focused_followup_re_review_required') else ''
     parts.extend(['<h2>Finish and export</h2>',
         '<p>Finishing records this synthetic review. Open gaps and findings remain unresolved; '
         'the vendor decision stays pending and numerical residual risk is unassessed.</p>',
         f'<form method="post" action="/finish">{hidden()}'
-        '<button type="submit">Finish review</button></form>',
+        f'<button type="submit"{finish_disabled}>Finish review</button></form>',
         '<p><a href="/download.zip">Download assessment package</a> '
         '(report, captured methodology, source manifest and exact original bytes)</p>'])
     return "\n".join(parts)

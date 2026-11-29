@@ -93,6 +93,11 @@ def summary_html(report):
     for finding in report['findings']:
         parts.append(f'<p>{e(finding["requirement_id"])} · {e(finding["context_status"])} · {e(finding["rationale"])}</p>')
     parts.append('<h2>Remaining questions</h2>')
+    if report.get('targeted_request_count_label'):
+        parts.append(f'<p>{e(report["targeted_request_count_label"])}</p>')
+    if report.get('focused_followup_re_review_required'):
+        parts.append('<p>Earlier focused questions require explicit re-review for '
+            + e(', '.join(report['focused_followup_re_review_required'])) + ' before completion.</p>')
     for request in report['targeted_requests']:
         parts.append(f'<p>{e(request["question"])}</p>')
     if report.get('focused_followups'):

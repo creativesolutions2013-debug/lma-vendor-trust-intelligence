@@ -12,7 +12,7 @@ import json
 import re
 
 from src.assessment_worklist import NeedReview
-from src.focused_followup import current_followup, validate_followup
+from src.focused_followup import current_followup, stale_active_followup_requirements, validate_followup
 from src.guided_assessment_demo import (
     ACTIONS, DemoAction, DemoCitation, DemoCompletion, SourceRole,
     complete_review, completion_is_current,
@@ -337,15 +337,16 @@ def restore_state(packet, custody_results, *, as_of):
         for citation in action["citations"])}) for action in packet["actions"])
     intake = replace(saved_intake, as_of=as_of)
     model = build_assessment(intake, tuple(uploads), need_reviews=reviews)
+    followups = tuple(packet.get("followups", ()))
     completion, stale = None, False
     if packet["completion"] is not None:
         rebuilt = complete_review(model, actions)
-        if rebuilt.fingerprint == packet["completion"]["fingerprint"]:
+        if (rebuilt.fingerprint == packet["completion"]["fingerprint"]
+                and not stale_active_followup_requirements(model, actions, followups)):
             completion = replace(rebuilt, completed_at=packet["completion"]["completed_at"])
         else:
             stale = True
-    return RestoredAssessmentState(intake, tuple(uploads), model, actions, completion, stale,
-                                   tuple(packet.get("followups", ())))
+    return RestoredAssessmentState(intake, tuple(uploads), model, actions, completion, stale, followups)
 
 
 def with_review_state(packet, model, actions, completion):

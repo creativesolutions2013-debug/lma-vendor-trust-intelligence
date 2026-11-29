@@ -8,7 +8,7 @@ import pytest
 from src.evidence_source_validation import _digest
 from src.focused_followup import (
     GENERATOR_VERSION, current_followup, draft_followup, followup_history,
-    record_followup, validate_followup,
+    record_followup, validate_followup, stale_active_followup_requirements,
 )
 from src.guided_assessment_demo import active_actions, record_action, report_payload
 from src.organization_methodology import OrganizationMethodology, default_definition
@@ -48,6 +48,19 @@ def request(model, actions=(), rid="BCP-01", rationale="I reviewed these origina
     draft = draft_followup(model, rid)
     return record_followup(model, actions, rid, draft_fingerprint=draft["fingerprint"],
         rationale=rationale, confirms_insufficiency=True, recorded_at=STAMP)
+
+
+def test_stale_active_question_requires_review_until_replaced_or_sources_change(intake):
+    model, actions, record = request(build_assessment(intake, (recovery(intake),)))
+    assert not stale_active_followup_requirements(model, actions, (record,))
+    old = dict(record, generator_version='M7-focused-followup-2')
+    old['request_fingerprint'] = _digest({key: value for key, value in old.items() if key != 'request_fingerprint'})
+    assert actions[-1] in active_actions(model, actions)
+    assert stale_active_followup_requirements(model, actions, (old,)) == {'BCP-01'}
+    reviewed = record_action(model, actions, 'BCP-01', 'Challenge', 'I re-reviewed the changed question.')
+    assert not stale_active_followup_requirements(model, reviewed, (old,))
+    changed = build_assessment(intake, (recovery(intake, name='new-exercise.txt'),))
+    assert not stale_active_followup_requirements(changed, actions, (old,))
 
 
 def no_approval(model, actions=()):
@@ -151,6 +164,46 @@ def test_single_explicit_port_statement_reuses_existing_qualified_identity(intak
     assert draft["dimensions"] == expected
     assert "production gateway port 443" in draft["question"]
     no_approval(model)
+
+
+@pytest.mark.parametrize("kind,config_scope,scan_scope", [
+    ("listener", "on primary listeners", "on alternate listeners"),
+    ("listener", "on a primary listener", "on an alternate listener"),
+    ("endpoint", "on the primary endpoints", "on the alternate endpoints"),
+    ("endpoint", "on primary endpoint 443", "on alternate endpoint 443"),
+    ("listener", "on primary production listeners", "on alternate production listeners"),
+    ("listener", "on the primary production listener 443", "on the alternate production listener 443"),
+    ("listener", "in production environment", "in the production environment"),
+])
+def test_postposed_tls_scope_abstains_before_combining_configuration_and_scan(intake, kind, config_scope, scan_scope):
+    def body(scope):
+        return f"{kind.title()} 443: TLS 1.2 is enabled {scope}.\n{kind.title()} 443: TLS 1.0 and TLS 1.1 are disabled {scope}."
+    model = build_assessment(intake, (tls(intake, "config.txt", kind="configuration", body=body(config_scope)),
+        tls(intake, "scan.txt", kind="test", body=body(scan_scope))))
+    draft = draft_followup(model, "ENC-01")
+    # Explicit suffix IDs already make the base candidate's endpoint association
+    # ambiguous; those ineligible facts retain the generic evidence request.
+    # Eligible no-ID suffixes must now also abstain from coverage-only narrowing.
+    assert draft["dimensions"] == (["configuration", "operating_test", "endpoint_scope"]
+        if config_scope.endswith("443") else ["endpoint_binding"])
+    assert all(any(c["quote"] in segment.text for bound in model.documents for segment in bound.document.segments)
+               for c in draft["citations"])
+    no_approval(model)
+
+
+def test_prefix_and_postposed_role_scope_cannot_be_assumed_to_identify_same_endpoint(intake):
+    config = tls(intake, "config.txt", kind="configuration")
+    scan = tls(intake, "scan.txt", kind="test", body="Listener 443: TLS 1.2 is enabled on primary listeners.\n"
+        "Listener 443: TLS 1.0 and TLS 1.1 are disabled on primary listeners.")
+    assert draft_followup(build_assessment(intake, (config, scan)), "ENC-01")["dimensions"] == ["endpoint_binding"]
+
+
+def test_postposed_distinct_endpoint_states_are_not_called_a_same_endpoint_conflict(intake):
+    config = tls(intake, "config.txt", kind="configuration", body="Listener 443: TLS 1.1 is enabled on primary listeners.")
+    scan = tls(intake, "scan.txt", kind="test", body="Listener 443: TLS 1.1 is disabled on alternate listeners.")
+    draft = draft_followup(build_assessment(intake, (config, scan)), "ENC-01")
+    assert draft["dimensions"] == ["endpoint_binding"]
+    assert "conflicting" not in draft["question"]
 
 
 def test_tls_different_endpoints_or_source_kinds_cannot_supply_each_other_proof(intake):
@@ -346,10 +399,11 @@ def test_strict_record_rejects_malformed_or_mutated_data(intake, field, value):
     assert current_followup(model, actions, [changed], "BCP-01") is None
 
 
-def test_historical_generator_remains_valid_but_cannot_authorize_current_request(intake):
+@pytest.mark.parametrize("old_generator", ["M7-focused-followup-1", "M7-focused-followup-2"])
+def test_historical_generator_remains_valid_but_cannot_authorize_current_request(intake, old_generator):
     model, actions, record = request(build_assessment(intake, (recovery(intake),)))
-    assert GENERATOR_VERSION == "M7-focused-followup-2"
-    old = dict(record, generator_version="M7-focused-followup-1")
+    assert GENERATOR_VERSION == "M7-focused-followup-3"
+    old = dict(record, generator_version=old_generator)
     old["request_fingerprint"] = _digest({k: v for k, v in old.items() if k != "request_fingerprint"})
     detached = validate_followup(old)
     detached["dimensions"].append("other")

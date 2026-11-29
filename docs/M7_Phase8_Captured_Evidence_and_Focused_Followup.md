@@ -36,7 +36,9 @@ Question selection is deliberately conservative:
   listener 443 cannot establish an alternate endpoint or a complete inventory.
   Exact quoted primary/alternate and environment qualifiers remain distinct even
   when ports match. Ambiguous endpoint bindings require clarification before
-  combining record types or calling protocol statements contradictory.
+  combining record types or calling protocol statements contradictory. Postposed
+  on/in scope qualifications retain an endpoint-binding gap rather than being
+  silently collapsed into a port identity.
 - DR keeps completion and achieved objectives on the same original. Policy
   targets never become achieved metrics. When current candidates already supply
   completion/RTO/RPO, the proposed question addresses remaining service/dependency
@@ -62,8 +64,12 @@ action timestamp and action-history ordinal. The generated question remains
 distinct from the analyst's reason. Legacy annotations cannot silently become
 sendable requests. A newer action or re-request invalidates the older request,
 including when the trusted timestamp is identical.
-Generator version 2 also leaves version 1 draft records inert until a fresh,
+Generator version 3 also leaves version 1/2 draft records inert until a fresh,
 explicit request; stored historical questions are never rewritten by a rule fix.
+An outdated latest focused question also makes prior completion stale and is
+withheld from live request lists. The analyst must record a fresh request or
+replacement review before finishing. Its original wording remains in history;
+withheld questions are disclosed, not counted as resolved evidence gaps.
 
 Handoff metadata version 2 retains the exact request snapshot with the captured
 response, separately from the vendor identity and analyst custody actor. Existing

@@ -19,7 +19,7 @@ from src.upload_assessment import UploadAssessment, record_upload_review
 from src.upload_evaluation import _explicit_tls_port_observation, evaluate_uploads
 
 
-GENERATOR_VERSION = "M7-focused-followup-2"
+GENERATOR_VERSION = "M7-focused-followup-3"
 _FIELDS = frozenset(("schema_version", "generator_version", "request_fingerprint",
     "requirement_id", "question", "dimensions", "row_fingerprint", "action_recorded_at",
     "draft_fingerprint", "action_index"))
@@ -140,6 +140,12 @@ def _tls_endpoint(fact):
                 or sum(word in ("production", "test", "staging", "development", "sandbox") for word in words) > 1):
             return None
         return port[0]  # The strict full-quote grammar already retains qualifiers.
+    protocol = re.search(r"\bTLS\s*v?\s*1\.[0-3]\b", fact["quote"], re.I)
+    if protocol and re.search(r"\b(?:on|in)\b", fact["quote"][protocol.end():], re.I):
+        # The state parser accepts postposed listener/endpoint and environment
+        # scopes. Their relationship to the earlier subject is unverified.
+        # Abstain for every such tail instead of normalizing those identities.
+        return None
     identities = set()
     for match in re.finditer(r"\b((?:(?:primary|alternate|production|test|staging|development|sandbox)\s+){0,2})"
             r"(listener|endpoint)\s+([a-z0-9][a-z0-9_.:/-]*)", fact["quote"], re.I):
@@ -423,3 +429,27 @@ def followup_history(model, actions, followups):
                for rid in {record["requirement_id"] for record in records}}
     return [dict(record, status="Current" if current[record["requirement_id"]] == record else "Stale context",
                  semantic_confirmation=False, governed_decision=False) for record in records]
+
+
+def stale_active_followup_requirements(model, actions, followups):
+    """Find source-current annotations whose generated question needs re-review.
+
+    Legacy annotations without a focused request stay unchanged. Already-inactive
+    source-bound actions do not block a later explicit completion after response
+    reassessment or a replacement human disposition.
+    """
+    latest = {action.requirement_id: (index, action) for index, action in enumerate(actions)}
+    active = active_actions(model, actions)
+    stale = set()
+    for item in followups:
+        record = validate_followup(item)
+        selected = latest.get(record["requirement_id"])
+        if selected is None:
+            continue
+        index, action = selected
+        if (index == record["action_index"] and action.action == "Request Evidence"
+                and action in active and action.fingerprint == record["row_fingerprint"]
+                and action.recorded_at == record["action_recorded_at"]
+                and current_followup(model, actions, followups, record["requirement_id"]) is None):
+            stale.add(record["requirement_id"])
+    return stale

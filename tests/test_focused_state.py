@@ -1,25 +1,29 @@
 """Strict focused-request history extends new revisions without changing v1."""
 from copy import deepcopy
+from dataclasses import replace
 from datetime import timedelta
+from hashlib import sha256
 
 import pytest
 
+import src.focused_followup as focused
 from src.evidence_source_validation import _digest
-from src.focused_followup import current_followup, draft_followup, record_followup
-from src.guided_assessment_demo import complete_review
+from src.focused_followup import current_followup, record_followup
+from src.guided_assessment_demo import active_actions, complete_review
 from src.resumable_assessment_state import (
-    MAX_ACTIONS, MAX_STATE_BYTES, append_followup_state, encode_state, parse_state,
+    MAX_ACTIONS, MAX_STATE_BYTES, append_followup_state, encode_draft, encode_state, parse_state,
     restore_state, with_review_state,
 )
-from src.upload_assessment import build_assessment, record_upload_review
-from test_resumable_assessment_state import DAY, original, results
+from src.synthetic_evidence_custody import SyntheticEvidenceResult
+from src.upload_assessment import build_assessment, read_upload, record_upload_review
+from test_resumable_assessment_state import CONTENT, DAY, original, results
 
 
 STAMP = "2026-11-20T12:00:00+00:00"
 
 
 def request(model, actions=(), *, rationale="The policy does not show a completed exercise."):
-    draft = draft_followup(model, "BCP-01")
+    draft = focused.draft_followup(model, "BCP-01")
     assert draft is not None
     return record_followup(model, actions, "BCP-01",
         draft_fingerprint=draft["fingerprint"], rationale=rationale,
@@ -135,6 +139,81 @@ def test_old_generator_record_remains_inert_history_instead_of_becoming_current(
     assert restored.followups == (historical,)
     assert current_followup(restored.model, restored.actions, restored.followups, "BCP-01") is None
     assert with_review_state(packet, restored.model, restored.actions, None)["followups"] == [historical]
+
+
+@pytest.mark.parametrize("upgrade", ["generator", "question"])
+@pytest.mark.parametrize("later_action", ["Challenge", "current request"])
+def test_valid_prior_request_completion_stales_on_upgrade_until_explicit_new_judgment(
+        original, monkeypatch, upgrade, later_action):
+    model = build_assessment(original[0], (original[1],))
+    model, actions = record_upload_review(model, (), "ENC-01", "Challenge",
+        "Keep the independent transport review current.")
+    # This creates a genuine native request and completion using the earlier
+    # generator. No stored fingerprint or history is edited to simulate it.
+    with monkeypatch.context() as prior:
+        if upgrade == "generator":
+            prior.setattr(focused, "GENERATOR_VERSION", "M7-focused-followup-prior")
+        else:
+            generate = focused.draft_followup
+
+            def earlier_draft(model, requirement_id):
+                draft = generate(model, requirement_id)
+                if draft is not None:
+                    draft["question"] = "Earlier question wording: " + draft["question"]
+                    draft["fingerprint"] = _digest({key: draft[key] for key in
+                        ("generator_version", "requirement_id", "row_fingerprint", "question", "dimensions")})
+                return draft
+
+            prior.setattr(focused, "draft_followup", earlier_draft)
+        model, actions, historical = request(model, actions)
+        requested = append_followup_state(original[3], model, actions, historical)
+        prior_completion = complete_review(model, actions)
+        packet = with_review_state(requested, model, actions, prior_completion)
+        assert restore_state(packet, results(original), as_of=DAY).completion == prior_completion
+
+    restored = restore_state(packet, results(original), as_of=DAY)
+    # The existing completion hash alone cannot detect a generator upgrade.
+    assert complete_review(restored.model, restored.actions).fingerprint == packet["completion"]["fingerprint"]
+    assert restored.followups == (historical,)
+    assert current_followup(restored.model, restored.actions, restored.followups, "BCP-01") is None
+    assert restored.completion is None and restored.completion_stale
+    assert actions[0] in active_actions(restored.model, restored.actions)
+
+    if later_action == "Challenge":
+        model, actions = record_upload_review(restored.model, restored.actions, "BCP-01", "Challenge",
+            "I reviewed the upgraded question and supersede the earlier request.")
+        updated = with_review_state(packet, model, actions, complete_review(model, actions))
+    else:
+        model, actions, current = request(restored.model, restored.actions,
+            rationale="I reviewed the newly generated question and request this evidence.")
+        requested = append_followup_state(packet, model, actions, current)
+        updated = with_review_state(requested, model, actions, complete_review(model, actions))
+    resumed = restore_state(updated, results(original), as_of=DAY)
+    assert resumed.completion is not None and not resumed.completion_stale
+    assert resumed.followups[0] == historical
+    assert actions[0] in active_actions(resumed.model, resumed.actions)
+
+
+def test_old_generator_request_inactive_after_changed_source_does_not_block_new_completion(original, monkeypatch):
+    with monkeypatch.context() as prior:
+        prior.setattr(focused, "GENERATOR_VERSION", "M7-focused-followup-prior")
+        model, actions, record, historical = packet_with_request(original)
+
+    content = CONTENT + b"\nNew synthetic source context for analyst review."
+    receipt = replace(original[2], evidence_id=9002, generation="b" * 32,
+        sha256=sha256(content).hexdigest(), byte_length=len(content))
+    upload = read_upload(original[0], receipt.document_name, content, ("BCP-01",), kind="policy", observed_on=DAY)
+    packet = parse_state(encode_draft(original[0], (upload,), (receipt,)))
+    packet.update(schema_version=2, followups=historical["followups"], actions=historical["actions"],
+                  need_reviews=historical["need_reviews"])
+    source_results = (SyntheticEvidenceResult(receipt, content),)
+    restored = restore_state(packet, source_results, as_of=DAY)
+    assert restored.followups == (record,) and not active_actions(restored.model, restored.actions)
+    updated = with_review_state(packet, restored.model, restored.actions,
+        complete_review(restored.model, restored.actions))
+    resumed = restore_state(updated, source_results, as_of=DAY)
+    assert resumed.completion is not None and not resumed.completion_stale
+    assert resumed.followups == (record,)
 
 
 @pytest.mark.parametrize("attack", ["duplicate", "unlinked", "wrong_requirement", "wrong_row", "wrong_time"])
