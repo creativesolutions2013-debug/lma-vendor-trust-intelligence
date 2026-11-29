@@ -30,7 +30,10 @@ def _text(value, limit):
 
 def encode_handoff_metadata(metadata):
     """Validate and encode exactly the versioned, bounded server-owned contract."""
-    if type(metadata) is not dict or set(metadata) != _FIELDS or type(metadata["schema_version"]) is not int or metadata["schema_version"] != 1:
+    if type(metadata) is not dict or type(metadata.get("schema_version")) is not int or metadata["schema_version"] not in (1, 2):
+        raise ValueError("Unsupported synthetic handoff metadata.")
+    expected = _FIELDS if metadata["schema_version"] == 1 else _FIELDS | {"followup"}
+    if set(metadata) != expected:
         raise ValueError("Unsupported synthetic handoff metadata.")
     for key, limit in (("invitation_id", 32), ("vendor_issuer", 500), ("vendor_subject", 255),
                        ("vendor_session_id", 80), ("vendor_role", 80), ("submitted_at", 64),
@@ -51,6 +54,11 @@ def encode_handoff_metadata(metadata):
     if observed is not None and (type(observed) is not str or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", observed) is None
                                  or date.fromisoformat(observed).isoformat() != observed or date.fromisoformat(observed) > stamp.date()):
         raise ValueError("Invalid synthetic observation date.")
+    if metadata["schema_version"] == 2:
+        from src.focused_followup import validate_followup
+        request = validate_followup(metadata["followup"])
+        if request["requirement_id"] != metadata["requirement_id"]:
+            raise ValueError("Synthetic response differs from its focused request.")
     encoded = json.dumps(metadata, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
     if not 1 <= len(encoded) <= MAX_HANDOFF_METADATA_BYTES:
         raise ValueError("Synthetic handoff metadata exceeds its bound.")

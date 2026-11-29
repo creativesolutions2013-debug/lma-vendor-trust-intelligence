@@ -95,6 +95,16 @@ def summary_html(report):
     parts.append('<h2>Remaining questions</h2>')
     for request in report['targeted_requests']:
         parts.append(f'<p>{e(request["question"])}</p>')
+    if report.get('focused_followups'):
+        parts.append('<h2>Focused analyst follow-up history</h2>')
+        for request in report['focused_followups']:
+            parts.append(f'<p>{e(request["requirement_id"])} · {e(request["status"])} · '
+                         f'{e(request["question"])}</p>')
+        parts.append('<p>Each request records an analyst insufficiency judgment, not technical fact confirmation.</p>')
+    if report.get('focused_followup_drafts'):
+        parts.append('<h2>Next smallest proposed questions (not sent)</h2>')
+        for draft in report['focused_followup_drafts']:
+            parts.append(f'<p>{e(draft["requirement_id"])} · {e(draft["question"])}</p>')
     if report.get('evidence_gap_reviews'):
         parts.append('<h2>Evidence-gap review records (not technical confirmations or approvals)</h2>')
         for review in report['evidence_gap_reviews']:
@@ -122,6 +132,11 @@ def summary_html(report):
                          f'· SHA-256 {e(source["sha256"])} · {e(delivery["vendor_subject"])} '
                          f'· delivered {e(delivery["submitted_at"])} · captured by '
                          f'{e(source["capture_actor"]["subject"])}. Source declarations remain unverified.</li>')
+            if delivery.get('followup'):
+                request = delivery['followup']
+                parts.append(f'<li>Response to {e(request["requirement_id"])} request '
+                    f'{e(request["request_fingerprint"])}: {e(request["question"])} '
+                    'The captured response does not resolve or approve the requirement automatically.</li>')
     parts.append('</ul><p><a href="report.json">Detailed assessment report</a> · <a href="manifest.json">Source manifest</a></p></body></html>')
     return '\n'.join(parts).encode('utf-8')
 

@@ -1,0 +1,8 @@
+TLS scan results
+Service: Synthetic Analytics
+Environment: production
+Observation date: 2026-11-28
+Primary listener 443: TLS 1.2 is enabled.
+Primary listener 443: TLS 1.0 and TLS 1.1 are rejected.
+Alternate production listener 9443: TLS 1.1 is enabled.
+Fictional source statements require analyst verification and do not establish complete endpoint coverage.

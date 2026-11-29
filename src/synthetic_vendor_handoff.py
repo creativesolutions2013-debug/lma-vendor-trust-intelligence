@@ -25,6 +25,7 @@ from src.server_sessions import SessionManager, ServerSession, utc_now
 from src.session_identity_source import SessionIdentitySource
 from src.session_leased_read import _SessionLeasedRead
 from src.synthetic_evidence_custody import SyntheticEvidenceReceipt
+from src.synthetic_handoff_provenance import encode_handoff_metadata, handoff_in_transaction
 from src.upload_assessment import read_upload, risk_and_applicability
 
 
@@ -38,6 +39,7 @@ class IssuedInvitation:
     invitation_id: str
     token: str = field(repr=False)
     expires_at: datetime
+    question: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,7 @@ class PendingSubmission:
     inviter_subject: str
     inviter_session_id: str
     receipt: SyntheticEvidenceReceipt | None = None
+    followup: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +88,7 @@ class _Snapshot:
     requirements: tuple
     inventory: tuple
     parents: tuple
+    followup: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -107,9 +111,50 @@ def _context(packet):
         separators=(",", ":"), ensure_ascii=True).encode("ascii")).hexdigest()
 
 
+def _followup_bytes(record):
+    from src.focused_followup import validate_followup
+    return json.dumps(validate_followup(record), sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=True, allow_nan=False).encode("ascii")
+
+
+def _current_request(reader, session, scope, packet, relation, requirement_id):
+    from src.focused_followup import current_followup
+    restored = reader._restore(session, scope, packet, relation, reader._now(scope))
+    request = current_followup(restored.model, restored.actions, restored.followups, requirement_id)
+    return _followup_bytes(request) if request is not None else None
+
+
+def _response_present(session, scope, packet, record):
+    """Only the exact committed response may complete a now-stale request."""
+    pending = record.pending
+    receipt = pending.receipt if pending is not None else None
+    if receipt is None or not any((source["evidence_id"], source["generation"], source["sha256"])
+            == (receipt.evidence_id, receipt.generation, receipt.sha256) for source in packet["sources"]):
+        return False
+    metadata = handoff_in_transaction(session, scope, receipt)
+    return bool(metadata is not None and encode_handoff_metadata(metadata) == _preflight_metadata(
+        record, pending.vendor_issuer, pending.vendor_subject, pending.vendor_session_id,
+        pending.submitted_at, pending.kind, pending.observed_on))
+
+
+def _preflight_metadata(record, vendor_issuer, vendor_subject, vendor_session_id,
+                        submitted_at, kind, observed_on):
+    """Apply the unchanged durable byte bound before accepting pending delivery."""
+    metadata = dict(schema_version=2, invitation_id=record.invitation_id,
+        vendor_issuer=vendor_issuer, vendor_subject=vendor_subject,
+        vendor_session_id=vendor_session_id, vendor_role="Authenticated synthetic invitee",
+        submitted_at=submitted_at.isoformat(), kind=kind,
+        observed_on=observed_on.isoformat() if observed_on is not None else None,
+        requirement_id=record.requirement_id, inviter_issuer=record.inviter.issuer,
+        inviter_subject=record.inviter.subject, inviter_session_id=record.inviter.session_id,
+        followup=json.loads(record.inviter.followup.decode("ascii")))
+    return encode_handoff_metadata(metadata)
+
+
 class _AnalystReader(_RevisionReader):
     def __init__(self, factory, source, target):
-        assessment_id, self.record = target
+        (assessment_id, self.record, self.followup_requirement,
+         self.require_current, self.require_response) = target
         super().__init__(factory, source, _Command(assessment_id, "resume"))
 
     def _binding(self, session, scope):
@@ -137,11 +182,23 @@ class _AnalystReader(_RevisionReader):
         packet = self._read_state(session, head)
         if packet is None:
             raise PermissionError("Save an analyst revision before requesting evidence.")
+        if self.require_response and (self.record is None or self.record.inviter.followup is None
+                or not _response_present(session, scope, packet, self.record)):
+            raise PermissionError("The exact focused response has not been appended.")
+        if (self.record is not None and self.require_current and self.record.inviter.followup is not None
+                and _current_request(self, session, scope, packet, relation, self.record.requirement_id) != self.record.inviter.followup
+                and not _response_present(session, scope, packet, self.record)):
+            raise PermissionError("Focused request is no longer current.")
         requirements = tuple(c.control_id for c in risk_and_applicability(_intake(packet))[2].controls)
+        followup = None
+        if self.followup_requirement is not None:
+            followup = _current_request(self, session, scope, packet, relation, self.followup_requirement)
+            if followup is None:
+                raise PermissionError("An explicitly recorded current focused request is required.")
         return _Snapshot(relation, head, scope.authority, scope.identity.issuer,
             scope.identity.principal.subject, scope.identity.session_id, _context(packet), requirements,
             tuple((source["filename"], source["sha256"]) for source in packet["sources"]),
-            scope.relationships[0][:-1])
+            scope.relationships[0][:-1], followup)
 
 
 class _AnalystGate(_SessionLeasedRead):
@@ -176,8 +233,13 @@ class _VendorReader(_RevisionReader):
                 or scope.identity.principal.subject != inviter.subject
                 or scope.identity.session_id != inviter.session_id
                 or scope.authority != inviter.authority
-                or binding != (inviter.relation, inviter.head)):
+                or binding[0] != inviter.relation
+                or inviter.followup is None and binding[1] != inviter.head):
             raise PermissionError("Synthetic handoff unavailable.")
+        if inviter.followup is not None:
+            packet = self._read_state(session, binding[1])
+            if packet is None or _context(packet) != inviter.context_sha256:
+                raise PermissionError("Focused request is no longer current.")
         return binding
 
     def _relationships(self, session, scope, *, lock):
@@ -191,6 +253,9 @@ class _VendorReader(_RevisionReader):
         packet = self._read_state(session, scope.relationships[1][1])
         if packet is None or len(packet["sources"]) >= 4:
             raise PermissionError("Synthetic handoff unavailable.")
+        if (record.inviter.followup is not None and _current_request(self, session, scope, packet,
+                scope.relationships[1][0], record.requirement_id) != record.inviter.followup):
+            raise PermissionError("Focused request is no longer current.")
         digest = sha256(target.content).hexdigest()
         if any(source["filename"] == target.filename or source["sha256"] == digest for source in packet["sources"]):
             raise PermissionError("Synthetic handoff unavailable.")
@@ -202,11 +267,14 @@ class _VendorReader(_RevisionReader):
             (record.requirement_id,), kind=target.kind, observed_on=target.observed_on,
             service=intake.service, environment=intake.environment)
         pending = PendingSubmission(record.invitation_id, int(intake.assessment_id),
-            record.inviter.head[0], record.requirement_id, target.filename, target.content,
+            scope.relationships[1][1][0], record.requirement_id, target.filename, target.content,
             digest, len(target.content), target.kind, target.observed_on, now,
             target.vendor_issuer, target.vendor_subject, target.vendor_session_id,
             "Authenticated synthetic invitee", record.inviter.issuer, record.inviter.subject,
-            record.inviter.session_id)
+            record.inviter.session_id, followup=record.inviter.followup)
+        if pending.followup is not None:
+            _preflight_metadata(record, target.vendor_issuer, target.vendor_subject,
+                target.vendor_session_id, now, target.kind, target.observed_on)
         return pending
 
 
@@ -250,17 +318,19 @@ class SyntheticVendorHandoff:
     def _source(self, handle, identity):
         return SessionIdentitySource(identity.sessions, handle, self._factory, clock=identity.clock)
 
-    def _analyst(self, handle, identity, record=None):
+    def _analyst(self, handle, identity, record=None, *, require_current=True, require_response=False):
         return _AnalystGate(self._factory, identity_source=self._source(handle, identity))._leased_read(
-            (self._assessment_id, record), _ANALYST)
+            (self._assessment_id, record, None, require_current, require_response), _ANALYST)
 
-    def create(self, handle, identity, expected_revision, requirement_id):
+    def create(self, handle, identity, expected_revision, requirement_id, *, followup=False):
         try:
+            if type(followup) is not bool:
+                return None
             with self._lock:
                 now = self._now()
                 source = self._source(handle, identity)
                 snapshot = _AnalystGate(self._factory, identity_source=source)._leased_read(
-                    (self._assessment_id, None), _ANALYST)
+                    (self._assessment_id, None, requirement_id if followup else None, True, False), _ANALYST)
                 if (snapshot is None or type(expected_revision) is not int
                         or snapshot.head[0] != expected_revision or requirement_id not in snapshot.requirements
                         or len(snapshot.inventory) >= 4
@@ -272,10 +342,15 @@ class SyntheticVendorHandoff:
                 if not _TOKEN.fullmatch(token) or identifier in self._records:
                     return None
                 expires = now + timedelta(minutes=10)
-                self._records[identifier] = _Record(1, identifier, sha256(token.encode("ascii")).hexdigest(),
+                record = _Record(1, identifier, sha256(token.encode("ascii")).hexdigest(),
                     expires, requirement_id, snapshot)
+                if followup:
+                    _preflight_metadata(record, self._vendor_issuer, self._vendor_subject,
+                        "sid_" + "v" * 43, now.replace(microsecond=999999), "configuration", now.date())
+                self._records[identifier] = record
                 self._sponsors[identifier] = source
-                return IssuedInvitation(identifier, token, expires)
+                question = json.loads(snapshot.followup.decode("ascii"))["question"] if followup else None
+                return IssuedInvitation(identifier, token, expires, question)
         except Exception:
             return None
 
@@ -285,7 +360,7 @@ class SyntheticVendorHandoff:
                 record = self._records.get(invitation_id)
                 if (record is None or record.capture_active
                         or record.status not in ("issued", "submitted", "captured")
-                        or self._analyst(handle, identity, record) is None):
+                        or self._analyst(handle, identity, record, require_current=False) is None):
                     return False
                 if self._records.get(invitation_id) is not record:
                     return False  # Authorization callbacks may have completed intake.
@@ -355,7 +430,7 @@ class SyntheticVendorHandoff:
                     "expired" if r.status == "issued" and now >= r.expires_at else r.status,
                     r.requirement_id, r.expires_at, r.pending.filename if r.pending else None,
                     r.pending.sha256 if r.pending else None) for r in self._records.values()
-                    if self._analyst(handle, identity, r) is not None)
+                    if self._analyst(handle, identity, r, require_current=False) is not None)
         except Exception:
             return None
 
@@ -365,6 +440,8 @@ class SyntheticVendorHandoff:
                 record = self._records.get(invitation_id)
                 if (record is None or record.status not in ("submitted", "capturing", "captured")
                         or self._analyst(handle, identity, record) is None):
+                    return None
+                if self._records.get(invitation_id) is not record:
                     return None
                 return record.pending
         except Exception:
@@ -376,6 +453,7 @@ class SyntheticVendorHandoff:
                 record = self._records.get(invitation_id)
                 snapshot = self._analyst(handle, identity, record) if record is not None else None
                 if (record is None or record.status != "submitted" or snapshot is None
+                        or self._records.get(invitation_id) is not record
                         or len(snapshot.inventory) >= 4 or any(name == record.pending.filename
                         or digest == record.pending.sha256 for name, digest in snapshot.inventory)):
                     return None
@@ -424,6 +502,8 @@ class SyntheticVendorHandoff:
                         or type(receipt) is not SyntheticEvidenceReceipt
                         or self._analyst(handle, identity, record) is None):
                     return False
+                if self._records.get(invitation_id) is not record:
+                    return False
                 p = record.pending
                 if (receipt.assessment_id != self._assessment_id or receipt.sha256 != p.sha256
                         or receipt.byte_length != p.byte_length or receipt.document_name != p.filename
@@ -445,7 +525,10 @@ class SyntheticVendorHandoff:
         try:
             with self._lock:
                 record = self._records.get(invitation_id)
-                if record is None or record.status not in allowed or self._analyst(handle, identity, record) is None:
+                if (record is None or record.status not in allowed or self._analyst(handle, identity, record,
+                        require_response=status == "imported" and record.inviter.followup is not None) is None):
+                    return False
+                if self._records.get(invitation_id) is not record:
                     return False
                 self._records[invitation_id] = replace(record, status=status, pending=None)
                 return True

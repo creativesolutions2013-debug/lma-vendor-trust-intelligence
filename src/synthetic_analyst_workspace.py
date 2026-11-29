@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import date, datetime, timezone
 from hashlib import sha256
 from html import escape
+import json
 import re
 
 from src.guided_assessment_demo import ACTIONS
@@ -210,6 +211,20 @@ class PilotWorkspace:
         except Exception:
             return False
 
+    def request_followup(self, handle, identity, revision, fields):
+        try:
+            if not _revision(revision):
+                return False
+            _fields(fields, {"requirement_id", "draft_fingerprint", "rationale", "confirms_insufficiency"})
+            if fields.get("confirms_insufficiency") != "yes":
+                return False
+            return self._service(handle, identity).request_followup(self._assessment_id,
+                expected_revision=revision, requirement_id=fields.get("requirement_id", ""),
+                draft_fingerprint=fields.get("draft_fingerprint", ""),
+                rationale=fields.get("rationale", ""), confirms_insufficiency=True) is not None
+        except Exception:
+            return False
+
     def capture_vendor_submission(self, handle, identity, revision, handoff, invitation_id):
         # Serialize revocation with the entire capture/import outcome. Individual
         # queue lookups cannot authorize a later append after pending intake was
@@ -267,6 +282,8 @@ class PilotWorkspace:
                 "inviter_issuer": pending.inviter_issuer, "inviter_subject": pending.inviter_subject,
                 "inviter_session_id": pending.inviter_session_id,
             }
+            if pending.followup is not None:
+                metadata.update(schema_version=2, followup=json.loads(pending.followup.decode("ascii")))
             saved = self._service(handle, identity).append_vendor_source(self._assessment_id,
                 expected_revision=revision, receipt=receipt, metadata=metadata)
             if saved is not None:
@@ -322,6 +339,55 @@ class PilotWorkspace:
             parts.append('</article>')
         parts.append('</section>')
         return ''.join(parts)
+
+
+def _render_threshold_evaluation(row, evaluation, draft, request, csrf, revision, artifacts):
+    """Display server-rebuilt candidates; markup never grants review authority."""
+    e = lambda value: escape(str(value), quote=True)
+    parts = ['<section class="threshold-evaluation">',
+        f'<p><strong>Source-cited evaluation: {e(evaluation["status"])}</strong></p>',
+        f'<p>Policy {e(row["customer_policy_id"])} v{e(row["policy_version"])} · '
+        f'{e(row["scope"])} · freshness limit {e(row["max_age_days"])} days.</p>',
+        '<p>Control existence, method and enforcement are source claims. Technical comparisons below '
+        'do not confirm implementation, operating effectiveness or complete service coverage.</p>',
+        f'<details><summary>{len(evaluation["facts"])} unconfirmed technical candidates and source context</summary>']
+    for fact in evaluation['facts']:
+        artifact = artifacts.get(fact['document_id'])
+        parts.extend([f'<p><strong>{e(fact["dimension"])}</strong> · {e(fact["comparison"])} '
+            f'· subject: {e(fact["subject"])}</p>',
+            f'<p>{e(fact["filename"])} · {e(fact["location"])} · '
+            + ('eligible for hypothetical comparison; meaning unconfirmed' if fact['eligible_for_preview']
+               else 'requires source/context review before comparison') + '</p>',
+            f'<blockquote><pre>{e(fact["quote"])}</pre></blockquote>',
+            f'<p>Uncertainty: {e("; ".join(fact["uncertainties"]) or "Source meaning and authenticity remain unverified.")}</p>'])
+        if artifact:
+            parts.append(f'<p>Original SHA-256: <code>{e(artifact["sha256"])}</code></p>')
+    for source in evaluation['sources']:
+        parts.append(f'<p>{e(source["filename"])} · source-stated {e(source["extracted"])} '
+            f'· uploader-declared {e(source["declared"])}</p>')
+        for uncertainty in source['uncertainties']:
+            parts.append(f'<p>{e(uncertainty)}</p>')
+    parts.extend(['</details>', f'<p>{e(evaluation["limitations"])}</p>'])
+    if draft:
+        parts.append(f'<p><strong>Next smallest proposed question:</strong> {e(draft["question"])}</p>')
+        parts.append('<p>Review the original first. Request more evidence only if the current material '
+                     'cannot resolve this gap. No question is sent automatically.</p>')
+    hidden = (f'<input type="hidden" name="csrf" value="{e(csrf)}">'
+              f'<input type="hidden" name="expected_revision" value="{revision}">'
+              f'<input type="hidden" name="requirement_id" value="{e(row["requirement_id"])}">')
+    if request:
+        parts.extend([f'<p><strong>Current analyst follow-up:</strong> {e(request["question"])}</p>',
+            f'<form method="post" action="/follow-up/invite">{hidden}'
+            '<button>Create focused local invitation</button></form>'])
+    elif draft:
+        parts.append(f'<form id="focused-{e(row["requirement_id"])}" method="post" action="/follow-up/request">{hidden}'
+            f'<input type="hidden" name="draft_fingerprint" value="{e(draft["fingerprint"])}">'
+            '<label>Why additional evidence is needed <textarea name="rationale" maxlength="1200" required></textarea></label>'
+            '<label><input type="checkbox" name="confirms_insufficiency" value="yes" required> '
+            'I reviewed the current sources and confirm this remaining question is necessary.</label>'
+            '<button>Request focused evidence</button></form>')
+    parts.append('</section>')
+    return ''.join(parts)
 
 
 def render_workspace(intake, result, csrf):
@@ -384,7 +450,7 @@ def render_workspace(intake, result, csrf):
 
     report = result.report
     parts.extend([f'<h2>Saved assessment · revision {revision}</h2>',
-        f'<p>State contract v1 · Current evaluation date: {e(report["scope"]["as_of"])} · '
+        f'<p>Current evaluation date: {e(report["scope"]["as_of"])} · '
         f'{e(report["review_completion"]["status"])}</p>',
         f'<details><summary>Saved state fingerprint</summary><code>{e(result.state_sha256)}</code></details>'])
     if result.completion_stale:
@@ -403,12 +469,22 @@ def render_workspace(intake, result, csrf):
                          f'· delivered {e(delivery["submitted_at"])} · declaration: {e(delivery["kind"])} '
                          '· unverified source claims, separately captured by the analyst.</li>')
     parts.append('</ul><h2>Requirements and source review</h2>')
+    evaluations = {item['requirement_id']: item for item in
+                   (report.get('assessment_context') or {}).get('evaluations', [])}
+    drafts = {item['requirement_id']: item for item in report.get('focused_followup_drafts', [])}
+    requests = {item['requirement_id']: item for item in report.get('focused_followups', [])
+                if item['status'] == 'Current'}
+    artifacts = {item['document_id']: item for item in report['evidence_manifest']['artifacts']}
     for row in report['requirements']:
         opened = ' open' if row['requirement_id'] == default_target else ''
         parts.extend([f'<details{opened}><summary>{e(row["requirement_id"])} · {e(row["outcome"])} '
             f'· {e(row["title"])}</summary><article>',
             f'<p><strong>{e(row["outcome"])}</strong> · Provisional</p>',
             f'<p>Customer threshold: {e(row["threshold_summary"])}</p>'])
+        if row['requirement_id'] in evaluations:
+            parts.append(_render_threshold_evaluation(row, evaluations[row['requirement_id']],
+                drafts.get(row['requirement_id']), requests.get(row['requirement_id']),
+                csrf, revision, artifacts))
         presentation = row.get('presentation') or {}
         if presentation.get('uncertainty'):
             parts.append(f'<p>{e(presentation["uncertainty"])}</p>')
@@ -429,6 +505,15 @@ def render_workspace(intake, result, csrf):
     for request in report['targeted_requests']:
         parts.append(f'<p>{e(request["question"])}</p>')
     parts.append('</details>')
+    if report.get('focused_followups'):
+        parts.append('<h2>Focused follow-up history</h2>')
+        responses = {item['vendor_delivery']['followup']['request_fingerprint']
+            for item in report.get('persistence', {}).get('source_custody', [])
+            if item.get('vendor_delivery') and item['vendor_delivery'].get('followup')}
+        for request in report['focused_followups']:
+            response = ' · Response captured; reassess the cited sources.' if request['request_fingerprint'] in responses else ''
+            parts.append(f'<p>{e(request["requirement_id"])} · {e(request["status"])}{response} '
+                         f'· {e(request["question"])}</p>')
     parts.extend(['<h2>Record a draft review</h2>',
         '<p>Request Evidence requires your explicit judgment that the current sources are insufficient. '
         'Accept remains a discussion annotation; no action confirms technical facts or approves a control.</p>',

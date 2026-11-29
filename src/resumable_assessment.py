@@ -18,6 +18,8 @@ from src.authz import PERMISSION_ASSESSMENT_MANAGE, PERMISSION_EVIDENCE_READ
 from src.db import Assessment, Engagement, Organization, SyntheticAssessmentRevision, SyntheticEvidenceObject, Vendor
 from src.guided_assessment_demo import complete_review, report_payload, source_role
 from src.guided_assessment_package import assessment_package
+from src.focused_followup import record_followup
+from src.resumable_assessment_state import append_followup_state
 from src.resumable_assessment_state import (
     MAX_STATE_BYTES, encode_draft, encode_state, parse_state, restore_state, with_review_state,
 )
@@ -77,6 +79,7 @@ class _Command:
     confirms_insufficiency: bool = False
     receipt: SyntheticEvidenceReceipt | None = None
     handoff_metadata: bytes | None = None
+    draft_fingerprint: str = ""
 
 
 class _RevisionReader(TenantReadService):
@@ -186,6 +189,10 @@ class _RevisionReader(TenantReadService):
         target = metadata["requirement_id"]
         if target not in {control.control_id for control in risk_and_applicability(restored.intake)[2].controls}:
             raise PermissionError("Synthetic delivery requirement is no longer applicable.")
+        if metadata["schema_version"] == 2:
+            from src.focused_followup import current_followup
+            if current_followup(restored.model, restored.actions, restored.followups, target) != metadata["followup"]:
+                raise PermissionError("Focused request no longer matches the current source review.")
         captured = receipt.created_at.astimezone(timezone.utc).date()
         intake = replace(restored.intake, as_of=now.date())
         upload = read_upload(replace(intake, as_of=captured), receipt.document_name, original.content,
@@ -209,10 +216,12 @@ class _RevisionReader(TenantReadService):
         now = self._now(scope)
         if command.operation == "save":
             packet = parse_state(command.draft)
-            if packet["actions"] or packet["need_reviews"] or packet["completion"] is not None:
+            if packet["actions"] or packet["need_reviews"] or packet["completion"] is not None or packet.get("followups"):
                 raise PermissionError("Synthetic assessment unavailable.")
             if previous is not None:
                 packet.update({key: previous[key] for key in ("actions", "need_reviews", "completion")})
+                if previous["schema_version"] == 2:
+                    packet.update(schema_version=2, followups=previous["followups"])
         else:
             if previous is None:
                 raise PermissionError("Synthetic assessment unavailable.")
@@ -222,6 +231,10 @@ class _RevisionReader(TenantReadService):
         restored = self._restore(session, scope, packet, relation, now)
         if command.operation == "resume":
             payload = report_payload(restored.model, restored.actions, restored.completion)
+            from src.focused_followup import draft_followup, followup_history
+            payload["focused_followup_drafts"] = [draft for row in restored.model.worklist.rows
+                if (draft := draft_followup(restored.model, row.requirement_id)) is not None]
+            payload["focused_followups"] = followup_history(restored.model, restored.actions, restored.followups)
             payload["session_only"] = False
             payload["limitations"] = [
                 "Server-authenticated synthetic service only; production identity, confidential evidence, vendor messages and authoritative risk updates remain disabled."
@@ -252,7 +265,17 @@ class _RevisionReader(TenantReadService):
             return ResumedAssessment(command.assessment_id, latest, head[1], restored.intake, restored.uploads,
                                      restored.model, restored.actions, restored.completion,
                                      restored.completion_stale, payload, package)
-        if command.operation == "review":
+        if command.operation == "request_followup":
+            model, actions, followup = record_followup(
+                restored.model, restored.actions, command.requirement_id,
+                draft_fingerprint=command.draft_fingerprint,
+                rationale=command.rationale,
+                confirms_insufficiency=command.confirms_insufficiency,
+                recorded_at=now.isoformat(),
+                analyst="Server-authorized synthetic reviewer",
+            )
+            packet = append_followup_state(packet, model, actions, followup)
+        elif command.operation == "review":
             model, actions = record_upload_review(
                 restored.model, restored.actions, command.requirement_id, command.action, command.rationale,
                 confirms_insufficiency=command.confirms_insufficiency,
@@ -315,6 +338,23 @@ class SyntheticResumableAssessmentService(_SessionLeasedRead):
 
     def finish(self, assessment_id, *, expected_revision):
         return self._command(_Command(assessment_id, "finish", expected_revision))
+
+    def request_followup(self, assessment_id, *, expected_revision, requirement_id,
+                         draft_fingerprint, rationale, confirms_insufficiency=False):
+        """Record one freshly reconstructed question and explicit analyst judgment.
+
+        The browser supplies only a comparison fingerprint, never the question,
+        source facts, follow-up record or tenant authority.
+        """
+        if (type(requirement_id) is not str or not 1 <= len(requirement_id) <= 80
+                or type(draft_fingerprint) is not str
+                or re.fullmatch(r"[0-9a-f]{64}", draft_fingerprint) is None
+                or type(rationale) is not str or not 1 <= len(rationale) <= 1200
+                or type(confirms_insufficiency) is not bool):
+            return None
+        return self._command(_Command(assessment_id, "request_followup", expected_revision,
+            requirement_id=requirement_id, draft_fingerprint=draft_fingerprint,
+            rationale=rationale, confirms_insufficiency=confirms_insufficiency))
 
     def append_vendor_source(self, assessment_id, *, expected_revision, receipt, metadata):
         """Server composition after an authenticated pending delivery is captured.

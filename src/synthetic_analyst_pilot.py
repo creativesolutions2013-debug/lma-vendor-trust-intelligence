@@ -276,18 +276,21 @@ class PilotApplication:
         if re.fullmatch(r"0|[1-9][0-9]{0,9}", revision) is None:
             raise ValueError()
         revision = int(revision)
-        if self.handoff is not None and path == "/vendor-invitation/create" and not files:
+        if self.handoff is not None and path in ("/vendor-invitation/create", "/follow-up/invite") and not files:
             if set(fields) != {"requirement_id"}:
                 raise ValueError()
-            invitation = self.handoff.create(handle, self.identity, revision, fields["requirement_id"])
+            invitation = self.handoff.create(handle, self.identity, revision, fields["requirement_id"],
+                followup=path == "/follow-up/invite")
             if invitation is None:
                 return self._response(409, "<p>Invitation not created. Resume latest and check capacity or authorization.</p>")
             token = escape(invitation.token, quote=True)
+            question = ('<p><strong>Locally share this exact follow-up question:</strong></p><blockquote>'
+                        + escape(invitation.question, quote=True) + '</blockquote>') if invitation.question else ""
             return self._response(200, '<h2>Local synthetic invitation</h2>'
                 '<p>Copy this one-use code privately to the fixed synthetic vendor representative. '
                 'Open <a href="/vendor">the vendor sign-in</a> in a separate browser profile. '
                 'The representative needs their independent password. No email is sent.</p>'
-                f'<label>One-use invitation code <input readonly value="{token}" autocomplete="off"></label>'
+                + question + f'<label>One-use invitation code <input readonly value="{token}" autocomplete="off"></label>'
                 f'<p>Expires {escape(invitation.expires_at.isoformat())}. Keep this analyst session signed in until delivery. '
                 'The code will not be shown again.</p><p><a href="/">Return to assessment</a></p>')
         if self.handoff is not None and path == "/vendor-invitation/capture" and not files:
@@ -297,6 +300,8 @@ class PilotApplication:
                 self.handoff, fields["invitation_id"])
         elif path == "/save":
             success = self.workspace.save(handle, self.identity, revision, fields, files)
+        elif path == "/follow-up/request" and not files:
+            success = self.workspace.request_followup(handle, self.identity, revision, fields)
         elif path == "/review" and not files:
             success = self.workspace.review(handle, self.identity, revision, fields)
         elif path == "/finish" and not fields and not files:
