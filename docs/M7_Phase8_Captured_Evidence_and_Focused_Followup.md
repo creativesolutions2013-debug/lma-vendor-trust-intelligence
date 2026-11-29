@@ -34,6 +34,9 @@ Question selection is deliberately conservative:
 - TLS separates endpoint and source-kind evidence. It identifies a cited
   below-policy listener or missing configuration/operating tests; statements for
   listener 443 cannot establish an alternate endpoint or a complete inventory.
+  Exact quoted primary/alternate and environment qualifiers remain distinct even
+  when ports match. Ambiguous endpoint bindings require clarification before
+  combining record types or calling protocol statements contradictory.
 - DR keeps completion and achieved objectives on the same original. Policy
   targets never become achieved metrics. When current candidates already supply
   completion/RTO/RPO, the proposed question addresses remaining service/dependency
@@ -59,6 +62,8 @@ action timestamp and action-history ordinal. The generated question remains
 distinct from the analyst's reason. Legacy annotations cannot silently become
 sendable requests. A newer action or re-request invalidates the older request,
 including when the trusted timestamp is identical.
+Generator version 2 also leaves version 1 draft records inert until a fresh,
+explicit request; stored historical questions are never rewritten by a rule fix.
 
 Handoff metadata version 2 retains the exact request snapshot with the captured
 response, separately from the vendor identity and analyst custody actor. Existing

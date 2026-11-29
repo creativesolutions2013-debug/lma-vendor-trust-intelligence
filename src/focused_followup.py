@@ -16,10 +16,10 @@ from src.guided_assessment_demo import active_actions, record_action, row_finger
 from src.organization_methodology import OrganizationMethodology
 from src.tls_assurance import TlsThreshold
 from src.upload_assessment import UploadAssessment, record_upload_review
-from src.upload_evaluation import evaluate_uploads
+from src.upload_evaluation import _explicit_tls_port_observation, evaluate_uploads
 
 
-GENERATOR_VERSION = "M7-focused-followup-1"
+GENERATOR_VERSION = "M7-focused-followup-2"
 _FIELDS = frozenset(("schema_version", "generator_version", "request_fingerprint",
     "requirement_id", "question", "dimensions", "row_fingerprint", "action_recorded_at",
     "draft_fingerprint", "action_index"))
@@ -125,18 +125,65 @@ def _exercise_ambiguity(row, facts):
     return ambiguous
 
 
+def _tls_endpoint(fact):
+    """Keep explicit endpoint qualifiers from the exact source quotation.
+
+    The underlying historical extractor intentionally retains a shorter subject.
+    Its port alone cannot identify an endpoint across configuration and scans.
+    Multiple qualified identities in the full quoted line require clarification;
+    a clause cannot borrow another clause's endpoint or protocol statements.
+    """
+    port = _explicit_tls_port_observation(fact["quote"].strip())
+    if port is not None and port[0] == fact["subject"]:
+        words = port[0].split()
+        if (sum(word in ("primary", "alternate") for word in words) > 1
+                or sum(word in ("production", "test", "staging", "development", "sandbox") for word in words) > 1):
+            return None
+        return port[0]  # The strict full-quote grammar already retains qualifiers.
+    identities = set()
+    for match in re.finditer(r"\b((?:(?:primary|alternate|production|test|staging|development|sandbox)\s+){0,2})"
+            r"(listener|endpoint)\s+([a-z0-9][a-z0-9_.:/-]*)", fact["quote"], re.I):
+        modifiers = match.group(1).casefold().split()
+        roles = [word for word in modifiers if word in ("primary", "alternate")]
+        environments = [word for word in modifiers if word not in ("primary", "alternate")]
+        if len(roles) > 1 or len(environments) > 1:
+            return None
+        bare = match.group(2).casefold() + " " + match.group(3).rstrip(":,.")
+        identities.add((bare, " ".join([*roles, *environments, bare])))
+    if len(identities) != 1:
+        return None
+    bare, qualified = next(iter(identities))
+    return qualified if bare == fact["subject"] else None
+
+
+def _tls_binding_question():
+    return (["endpoint_binding"], "Identify the exact endpoint for each cited protocol statement and bind "
+        "its configuration and dated protocol test to that same endpoint, preserving primary/alternate "
+        "and environment qualifications; a shared port or ambiguous quoted line cannot establish this match.")
+
+
+def _tls_conflict_identity_ambiguous(facts):
+    identities = {}
+    for fact in facts:
+        identities.setdefault(fact["subject"], set()).add(_tls_endpoint(fact))
+    return any(None in qualified or len(qualified) > 1 for qualified in identities.values())
+
+
 def _tls_question(facts, threshold):
+    qualified = [(fact, _tls_endpoint(fact)) for fact in facts]
+    if any(endpoint is None for _, endpoint in qualified):
+        return _tls_binding_question()
     adverse = [f for f in facts if f["direction"] == "adverse"]
     minimum = f"TLS {threshold.minimum_version // 10}.{threshold.minimum_version % 10}"
     if adverse:
-        subjects = sorted({f["subject"] for f in adverse})
+        subjects = sorted({endpoint for fact, endpoint in qualified if fact["direction"] == "adverse"})
         subject = subjects[0] if len(subjects) == 1 and len(subjects[0]) <= 160 else "the cited endpoints"
         return (["enabled_version"], f"Reconcile the cited below-policy activation on {subject} against the customer "
             f"minimum {minimum}; provide that endpoint's current configuration and dated protocol test, "
             "including corrective evidence or an explanation of the exception.")
     groups = {}
-    for fact in facts:
-        groups.setdefault((fact["subject"], fact["source_kind"]), []).append(fact)
+    for fact, endpoint in qualified:
+        groups.setdefault((endpoint, fact["source_kind"]), []).append(fact)
     subjects = sorted({subject for subject, _ in groups})
     if not subjects:
         return (["configuration", "operating_test", "endpoint_scope"],
@@ -254,6 +301,14 @@ def draft_followup(model, requirement_id):
         dimensions, question = ["source_context"], ("Provide a complete, current, in-scope technical original for this "
             "requirement and clarify its source context; the retained source exceeds the bounded candidate review "
             "or has incomplete extraction, so a narrower technical request cannot safely be inferred.")
+    elif (requirement_id == "ENC-01" and evaluation["preview"]["conflicts"]
+            and _tls_conflict_identity_ambiguous(facts)):
+        # Historical comparison subjects omit endpoint qualifiers. Opposing
+        # statements on distinct primary/alternate endpoints are not evidence
+        # of a same-endpoint conflict; keep them and clarify their bindings.
+        dimensions, question = _tls_binding_question()
+        uncertainties.append("Normalized listener/port subjects do not establish that differently qualified "
+            "source statements concern the same endpoint; a same-endpoint conflict remains unverified.")
     elif evaluation["preview"]["conflicts"]:
         dimensions, question = ["conflicting_sources"], ("Reconcile the conflicting cited technical statements "
             "for this requirement and identify the current endpoint configuration or same-exercise result; "

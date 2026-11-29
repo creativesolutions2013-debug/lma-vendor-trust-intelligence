@@ -88,14 +88,79 @@ def test_tls_same_endpoint_configuration_and_scan_do_not_repeat_documented_proto
     no_approval(model)
 
 
+@pytest.mark.parametrize("scan_label", ["Alternate ", ""])
+def test_tls_primary_and_alternate_same_port_cannot_supply_each_other_proof(intake, scan_label):
+    config = tls(intake, "config.txt", kind="configuration")
+    scan = tls(intake, "scan.txt", kind="test", body=f"{scan_label}listener 443: TLS 1.2 is enabled.\n"
+        f"{scan_label}listener 443: TLS 1.0 and TLS 1.1 are disabled.")
+    model = build_assessment(intake, (config, scan))
+    draft = draft_followup(model, "ENC-01")
+    assert "configuration" in draft["dimensions"] and "operating_test" in draft["dimensions"]
+    assert f"configuration for {scan_label.lower()}listener 443" in draft["question"]
+    assert "tests for primary listener 443" in draft["question"]
+    assert {c["filename"] for c in draft["citations"]} == {"config.txt", "scan.txt"}
+    no_approval(model)
+
+
+def test_tls_different_qualified_endpoints_with_opposing_protocol_states_are_not_called_conflicting(intake):
+    config = tls(intake, "config.txt", kind="configuration",
+        body="Primary listener 443: TLS 1.1 is enabled.")
+    scan = tls(intake, "scan.txt", kind="test",
+        body="Alternate listener 443: TLS 1.1 is disabled.")
+    model = build_assessment(intake, (config, scan))
+    draft = draft_followup(model, "ENC-01")
+    assert draft["dimensions"] == ["endpoint_binding"]
+    assert "conflicting" not in draft["question"]
+    assert {c["filename"] for c in draft["citations"]} == {"config.txt", "scan.txt"}
+    no_approval(model)
+
+
+@pytest.mark.parametrize("body", [
+    "Primary listener 443: TLS 1.2 is enabled; Alternate listener 443: TLS 1.0 and TLS 1.1 are disabled.",
+    "Alternate listener 443: TLS 1.2 is enabled; Primary listener 443: TLS 1.0 and TLS 1.1 are disabled.",
+    "Primary alternate listener 443: TLS 1.2 is enabled; Primary alternate listener 443: TLS 1.0 and TLS 1.1 are disabled.",
+])
+def test_tls_ambiguous_same_line_endpoint_qualifiers_cannot_be_stitched(intake, body):
+    config = tls(intake, "config.txt", kind="configuration", body=body)
+    scan = tls(intake, "scan.txt", kind="test", body=body)
+    model = build_assessment(intake, (config, scan))
+    draft = draft_followup(model, "ENC-01")
+    assert draft["dimensions"] == ["endpoint_binding"]
+    assert "endpoint" in draft["question"] and "cited" in draft["question"]
+    assert any(c["quote"] == body for c in draft["citations"])
+    no_approval(model)
+
+
+@pytest.mark.parametrize("config_label,scan_label", [("Alternate", "Alternate"),
+    ("Primary production", "Production primary")])
+def test_tls_same_explicitly_qualified_endpoint_can_still_narrow(intake, config_label, scan_label):
+    def body(label):
+        return f"{label} listener 443: TLS 1.2 is enabled.\n{label} listener 443: TLS 1.0 and TLS 1.1 are disabled."
+    model = build_assessment(intake, (tls(intake, "config.txt", kind="configuration", body=body(config_label)),
+        tls(intake, "scan.txt", kind="test", body=body(scan_label))))
+    assert draft_followup(model, "ENC-01")["dimensions"] == ["endpoint_scope"]
+    no_approval(model)
+
+
+@pytest.mark.parametrize("minor,expected", [(1, ["enabled_version"]), (2, ["protocol_rejection", "endpoint_scope"])])
+def test_single_explicit_port_statement_reuses_existing_qualified_identity(intake, minor, expected):
+    body = f"Traffic on production gateway port 443 accepts TLS 1.{minor}."
+    model = build_assessment(intake, (tls(intake, "config.txt", kind="configuration", body=body),
+        tls(intake, "scan.txt", kind="test", body=body)))
+    draft = draft_followup(model, "ENC-01")
+    assert draft["dimensions"] == expected
+    assert "production gateway port 443" in draft["question"]
+    no_approval(model)
+
+
 def test_tls_different_endpoints_or_source_kinds_cannot_supply_each_other_proof(intake):
     config = tls(intake, "config.txt", kind="configuration")
     scan = tls(intake, "scan.txt", kind="test", body="Alternate listener 9443: TLS 1.2 is enabled.\n"
         "Alternate listener 9443: TLS 1.0 and TLS 1.1 are disabled.")
     draft = draft_followup(build_assessment(intake, (config, scan)), "ENC-01")
     assert "configuration" in draft["dimensions"] and "operating_test" in draft["dimensions"]
-    assert "configuration for listener 9443" in draft["question"]
-    assert "tests for listener 443" in draft["question"]
+    assert "configuration for alternate listener 9443" in draft["question"]
+    assert "tests for primary listener 443" in draft["question"]
 
 
 def test_tls_explicit_below_threshold_endpoint_is_cited_unconfirmed_concern(intake):
@@ -283,7 +348,8 @@ def test_strict_record_rejects_malformed_or_mutated_data(intake, field, value):
 
 def test_historical_generator_remains_valid_but_cannot_authorize_current_request(intake):
     model, actions, record = request(build_assessment(intake, (recovery(intake),)))
-    old = dict(record, generator_version="historical-generator-0")
+    assert GENERATOR_VERSION == "M7-focused-followup-2"
+    old = dict(record, generator_version="M7-focused-followup-1")
     old["request_fingerprint"] = _digest({k: v for k, v in old.items() if k != "request_fingerprint"})
     detached = validate_followup(old)
     detached["dimensions"].append("other")
