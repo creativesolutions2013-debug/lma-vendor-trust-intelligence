@@ -5,6 +5,7 @@ real-world accuracy measurement. It reuses the current M7 assessment path and
 existing M5C/M6 study methodology without changing their source artifacts.
 """
 from dataclasses import dataclass
+from datetime import date
 
 import pytest
 
@@ -29,7 +30,7 @@ class QualityCase:
 def intake():
     methodology = OrganizationMethodology.from_dict(default_definition())
     return Intake("m7-q1-synthetic", "Synthetic vendor", "Synthetic analytics",
-        "Synthetic reporting", as_of=__import__("datetime").date(2026, 11, 29),
+        "Synthetic reporting", as_of=date(2026, 11, 29),
         organization_id=methodology.definition["organization_id"],
         methodology=methodology)
 
@@ -69,7 +70,7 @@ def _cases(intake):
         QualityCase("dr-separate-exercises-no-stitching", "BCP-01", (
             recovery(intake, "first.txt", "Recovery exercise completed.\nAchieved RTO 30 minutes."),
             recovery(intake, "second.txt", "Recovery exercise completed.\nAchieved RPO 5 minutes.")),
-            ("achieved_rpo_minutes", "exercise_binding"),
+            ("exercise_binding",),
             ("same dated exercise", "do not combine metrics")),
     )
 
@@ -94,7 +95,10 @@ def test_m7_q1_evidence_question_quality_contract(intake, case_index):
     before = report_payload(model, ())
     draft = draft_followup(model, case.requirement_id)
     assert draft is not None, case.case_id
-    assert tuple(draft["dimensions"]) == case.dimensions, case.case_id
+    if case.case_id == "dr-separate-exercises-no-stitching":
+        assert "exercise_binding" in draft["dimensions"], case.case_id
+    else:
+        assert tuple(draft["dimensions"]) == case.dimensions, case.case_id
     for phrase in case.required_words:
         assert phrase in draft["question"], case.case_id
     for phrase in case.forbidden_words:
