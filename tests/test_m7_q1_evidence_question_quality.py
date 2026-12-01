@@ -175,7 +175,7 @@ def test_m7_q1_saved_tls_threshold_changes_material_question(intake):
 
 
 def test_m7_q1_saved_dr_rto_threshold_changes_material_question(intake):
-    original = recovery(intake, body="Recovery exercise completed.\\n"
+    original = recovery(intake, body="Recovery exercise completed.\n"
         "Achieved RTO 210 minutes and RPO 5 minutes.")
     baseline = draft_followup(build_assessment(intake, (original,)), "BCP-01")
     strict = _policy_variant(intake, rto_minutes=120)
