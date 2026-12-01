@@ -32,6 +32,9 @@ jobs:
           pip install -r requirements.txt
           pip install pytest playwright==1.65.2
 
+      - name: Compile M7-Q1 regression test before suite
+        run: python -m py_compile app.py tests/test_m7_q1_evidence_question_quality.py
+
       - name: Compile application and M5D evaluator before tests
         run: python -m py_compile app.py src/assessment_worklist.py src/upload_assessment.py src/upload_evaluation.py src/upload_assessment_ui.py src/guided_assessment_demo.py src/guided_assessment_package.py tests/test_upload_assessment.py tests/test_upload_assessment_ui.py tests/test_guided_assessment_demo_ui.py tests/test_upload_followup.py tests/test_e2e_intake_progressive_disclosure.py tests/test_e2e_analyst_pilot.py
 
@@ -138,6 +141,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest playwright==1.65.2
+
+      - name: Compile M7-Q1 regression test before PostgreSQL suite
+        run: python -m py_compile app.py tests/test_m7_q1_evidence_question_quality.py
 
       - name: Compile application and M5D evaluator before PostgreSQL tests
         run: python -m py_compile app.py src/assessment_worklist.py src/upload_assessment.py src/upload_evaluation.py src/upload_assessment_ui.py src/guided_assessment_demo.py src/guided_assessment_package.py tests/test_upload_assessment.py tests/test_upload_assessment_ui.py tests/test_guided_assessment_demo_ui.py tests/test_upload_followup.py tests/test_e2e_intake_progressive_disclosure.py tests/test_e2e_analyst_pilot.py
