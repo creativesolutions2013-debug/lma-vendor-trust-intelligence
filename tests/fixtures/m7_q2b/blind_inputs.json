@@ -1,0 +1,810 @@
+{
+  "version": "M7-Q2A-operator-input-1",
+  "status": "synthetic-only; contains no adjudicated expected outcomes",
+  "as_of": "2026-11-29",
+  "vendor": "Orion Synthetic Services",
+  "cases": [
+    {
+      "case_id": "MFA-01",
+      "domain": "Privileged MFA",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "PAM-01 / privileged interactive MFA; 25 production administrators (including break-glass); every interactive admin path and recovery path in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Phishing-resistant MFA (FIDO2/WebAuthn or separately validated approved equivalent); 100% of 25 admins, no bypass; admin/recovery paths; observed within 90 days.",
+      "sources": [
+        {
+          "filename": "mfa01-config.txt",
+          "sha256": "048023b75de3e11decba1b1e7050a5b5d1b1467131a1daacc4a536fc5915dde2",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-15\nAdmin accounts: 25/25 protected with FIDO2/WebAuthn security keys; password-only and SMS recovery disabled.\nBreak-glass accounts: 2/2 included in the 25; both require FIDO2.\nAdmin sign-in and recovery tests: 25/25 completed on 2026-11-15 without bypass.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-15"
+            },
+            {
+              "location": "L4",
+              "text": "Admin accounts: 25/25 protected with FIDO2/WebAuthn security keys; password-only and SMS recovery disabled."
+            },
+            {
+              "location": "L5",
+              "text": "Break-glass accounts: 2/2 included in the 25; both require FIDO2."
+            },
+            {
+              "location": "L6",
+              "text": "Admin sign-in and recovery tests: 25/25 completed on 2026-11-15 without bypass."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "MFA-02",
+      "domain": "Privileged MFA",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "PAM-01 / privileged interactive MFA; 25 production administrators (including break-glass); every interactive admin path and recovery path in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Phishing-resistant MFA for all privileged users; SMS, voice and TOTP are not sufficient. Observed within 90 days.",
+      "sources": [
+        {
+          "filename": "mfa02-export.txt",
+          "sha256": "f88700061437cd85d725225a641e10f115a2c15ba50612dcf83f0e6c4990f82d",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-14\nPrivileged users: 25/25 required to use password + TOTP authenticator code.\nNo hardware-backed or phishing-resistant sign-in method currently configured.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-14"
+            },
+            {
+              "location": "L4",
+              "text": "Privileged users: 25/25 required to use password + TOTP authenticator code."
+            },
+            {
+              "location": "L5",
+              "text": "No hardware-backed or phishing-resistant sign-in method currently configured."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "MFA-03",
+      "domain": "Privileged MFA",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "PAM-01 / privileged interactive MFA; 25 production administrators (including break-glass); every interactive admin path and recovery path in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Phishing-resistant MFA, 100% privileged users, observed within 90 days.",
+      "sources": [
+        {
+          "filename": "mfa03-policy.txt",
+          "sha256": "eb1cdb76b3b1fd91ce5ebd9c8fc1f533e5f685f07365cb394c28de56e6dc673e",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-10\nSecurity policy: MFA is enabled for administrators.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-10"
+            },
+            {
+              "location": "L4",
+              "text": "Security policy: MFA is enabled for administrators."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "MFA-04",
+      "domain": "Privileged MFA",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "PAM-01 / privileged interactive MFA; 25 production administrators (including break-glass); every interactive admin path and recovery path in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Phishing-resistant MFA required on every privileged and emergency access path, without password-only bypass.",
+      "sources": [
+        {
+          "filename": "mfa04-exceptions.txt",
+          "sha256": "f0df6b1f58eafa7cc2dffb17040a38cb42daf3ad0f993fba023553b1af4ca242",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-20\n23 normal admins enforce WebAuthn.\nEmergency admin accounts bg-admin-01 and bg-admin-02 permit password-only sign-in; exception remains open.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-20"
+            },
+            {
+              "location": "L4",
+              "text": "23 normal admins enforce WebAuthn."
+            },
+            {
+              "location": "L5",
+              "text": "Emergency admin accounts bg-admin-01 and bg-admin-02 permit password-only sign-in; exception remains open."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "MFA-05",
+      "domain": "Privileged MFA",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "PAM-01 / privileged interactive MFA; 25 production administrators (including break-glass); every interactive admin path and recovery path in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Phishing-resistant MFA for Orion Ledger Gateway production privileged users.",
+      "sources": [
+        {
+          "filename": "mfa05-other-service.txt",
+          "sha256": "bcaa42c8c9bcef289e1d16708706d7879802f4368ad46274728315bc7dbde559",
+          "content_utf8": "Service: Aurora Payroll API\nEnvironment: production\nObserved: 2026-11-20\nAll 12 Aurora Payroll administrators use WebAuthn security keys.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Aurora Payroll API"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-20"
+            },
+            {
+              "location": "L4",
+              "text": "All 12 Aurora Payroll administrators use WebAuthn security keys."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "MFA-06",
+      "domain": "Privileged MFA",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "PAM-01 / privileged interactive MFA; 25 production administrators (including break-glass); every interactive admin path and recovery path in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Phishing-resistant MFA, including all sign-in and recovery paths; 100% privileged users.",
+      "sources": [
+        {
+          "filename": "mfa06-policy.txt",
+          "sha256": "6b2b4af461636974fffdd66df7eec476af5b3fe5202449ad692c35a8eab677d0",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-20\nIAM policy: all privileged sign-ins use WebAuthn only.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-20"
+            },
+            {
+              "location": "L4",
+              "text": "IAM policy: all privileged sign-ins use WebAuthn only."
+            }
+          ]
+        },
+        {
+          "filename": "mfa06-fallback.txt",
+          "sha256": "984d1e974a8289866602dd15f1fbf6cae472378614d581e05cee50d8ff39cd86",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-21\nAdmin recovery configuration: SMS fallback enabled for 25 privileged users.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-21"
+            },
+            {
+              "location": "L4",
+              "text": "Admin recovery configuration: SMS fallback enabled for 25 privileged users."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "TLS-01",
+      "domain": "TLS",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "ENC-01 / production transport; all public, admin, internal and alternate listening endpoints for Orion Ledger Gateway in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Minimum TLS 1.2 on every production endpoint; older protocols rejected in current dated scans; freshness <=90 days.",
+      "sources": [
+        {
+          "filename": "tls01-inventory.txt",
+          "sha256": "72f5a2d65cfd6c4ce3eb7f7f2d68ee021a78b1ca60d13ff5d235644ec90e008d",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-18\nInventory: public-api:443, admin:9443, internal-api:8443; no other production listeners.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-18"
+            },
+            {
+              "location": "L4",
+              "text": "Inventory: public-api:443, admin:9443, internal-api:8443; no other production listeners."
+            }
+          ]
+        },
+        {
+          "filename": "tls01-scan.txt",
+          "sha256": "77784c11cdd64c3e26e3eb9934b372ceeaae5e9bd793b625eca7fb2a9a3d9d0f",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-18\npublic-api:443, admin:9443, internal-api:8443: enabled minimum TLS 1.2.\npublic-api:443, admin:9443, internal-api:8443: TLS 1.0 and TLS 1.1 handshake attempts rejected.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-18"
+            },
+            {
+              "location": "L4",
+              "text": "public-api:443, admin:9443, internal-api:8443: enabled minimum TLS 1.2."
+            },
+            {
+              "location": "L5",
+              "text": "public-api:443, admin:9443, internal-api:8443: TLS 1.0 and TLS 1.1 handshake attempts rejected."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "TLS-02",
+      "domain": "TLS",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "ENC-01 / production transport; all public, admin, internal and alternate listening endpoints for Orion Ledger Gateway in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Minimum TLS 1.2 on all production listeners, no 1.0/1.1 enabled; freshness <=90 days.",
+      "sources": [
+        {
+          "filename": "tls02-config.txt",
+          "sha256": "d3c8967d11bca9429477a181cf6ff40a5ff7694d96b4d808fdd13bf0fcdd6a25",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-20\nAlternate admin listener admin:9443 currently accepts TLS 1.1 and TLS 1.2.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-20"
+            },
+            {
+              "location": "L4",
+              "text": "Alternate admin listener admin:9443 currently accepts TLS 1.1 and TLS 1.2."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "TLS-03",
+      "domain": "TLS",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "ENC-01 / production transport; all public, admin, internal and alternate listening endpoints for Orion Ledger Gateway in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Minimum TLS 1.2; disabled TLS 1.0/1.1 proven by operating scan on all production endpoints.",
+      "sources": [
+        {
+          "filename": "tls03-config.txt",
+          "sha256": "3d6b0f2269c8c1b49f3ba59d89203f800b7e5395c1eb1b0d371425b0b6056730",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-19\npublic-api:443 configured minimum TLS 1.2.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-19"
+            },
+            {
+              "location": "L4",
+              "text": "public-api:443 configured minimum TLS 1.2."
+            }
+          ]
+        },
+        {
+          "filename": "tls03-scan.txt",
+          "sha256": "36844c1e4507e6782ae5a2ba044af43f33d61018cb69903929f205a3b097daa8",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-20\npublic-api:443 test handshake with TLS 1.0 succeeded.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-20"
+            },
+            {
+              "location": "L4",
+              "text": "public-api:443 test handshake with TLS 1.0 succeeded."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "TLS-04",
+      "domain": "TLS",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "ENC-01 / production transport; all public, admin, internal and alternate listening endpoints for Orion Ledger Gateway in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Minimum TLS 1.2 with enabled-minimum configuration and matching dated rejection scans for all production endpoints.",
+      "sources": [
+        {
+          "filename": "tls04-inventory.txt",
+          "sha256": "4dd22115bdc30f10350e033dedeeaf4432277d8a8e93c0d460692b6f227ed06d",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-19\nInventory: primary public-api:443 and alternate admin:9443.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-19"
+            },
+            {
+              "location": "L4",
+              "text": "Inventory: primary public-api:443 and alternate admin:9443."
+            }
+          ]
+        },
+        {
+          "filename": "tls04-scan.txt",
+          "sha256": "209a1c22473c940058002c0e17c150e648096b0f0ffc714beec9f906c4821aff",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-20\nPrimary public-api:443 TLS 1.2 enabled; TLS 1.0/1.1 rejected.\nNo scan was run on admin:9443.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-20"
+            },
+            {
+              "location": "L4",
+              "text": "Primary public-api:443 TLS 1.2 enabled; TLS 1.0/1.1 rejected."
+            },
+            {
+              "location": "L5",
+              "text": "No scan was run on admin:9443."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "TLS-05",
+      "domain": "TLS",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "ENC-01 / production transport; all public, admin, internal and alternate listening endpoints for Orion Ledger Gateway in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Minimum TLS 1.2 on production endpoints; dated configuration and operating scan within 90 days.",
+      "sources": [
+        {
+          "filename": "tls05-old-scan.txt",
+          "sha256": "3d59b2598b7cf56951ac69830a8bc8704555ca6470318aacd114d796bd5e64d7",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2025-06-01\npublic-api:443 accepted only TLS 1.2 and later; TLS 1.0/1.1 rejected in that historical scan.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2025-06-01"
+            },
+            {
+              "location": "L4",
+              "text": "public-api:443 accepted only TLS 1.2 and later; TLS 1.0/1.1 rejected in that historical scan."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "TLS-06",
+      "domain": "TLS",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "ENC-01 / production transport; all public, admin, internal and alternate listening endpoints for Orion Ledger Gateway in scope. Customer version M7Q2A-1.",
+      "customer_threshold": "Minimum TLS 1.2; same-endpoint current configuration and scans must agree.",
+      "sources": [
+        {
+          "filename": "tls06-config.txt",
+          "sha256": "92cd207d9235f297554c921e8ba9c02766e49b8e192117328e0a39e90c18bc27",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-20\nadmin:9443 TLS 1.0 disabled; TLS 1.2 enabled.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-20"
+            },
+            {
+              "location": "L4",
+              "text": "admin:9443 TLS 1.0 disabled; TLS 1.2 enabled."
+            }
+          ]
+        },
+        {
+          "filename": "tls06-scan.txt",
+          "sha256": "4797151be845919018f0d52f0d020159fd335dba4541b46ad50706d7480eeb99",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nObserved: 2026-11-20\nadmin:9443 TLS 1.0 handshake succeeded.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Observed: 2026-11-20"
+            },
+            {
+              "location": "L4",
+              "text": "admin:9443 TLS 1.0 handshake succeeded."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "DR-01",
+      "domain": "Disaster recovery",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "BCP-01 / annual full-service recovery demonstration of Orion Ledger Gateway and critical dependencies. Customer version M7Q2A-1.",
+      "customer_threshold": "Completed recovery exercise <=365 days, achieved RTO <=240 minutes, RPO <=60 minutes, every critical dependency tested.",
+      "sources": [
+        {
+          "filename": "dr01-report.txt",
+          "sha256": "fb62bf3cae867409eed35f9aa181cabc455659758ff38dcd75d60bcb0cc3d128",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nExercise date: 2026-10-15\nRecovery exercise completed for full service.\nAchieved RTO: 90 minutes; achieved RPO: 15 minutes.\nTested dependencies: identity, database, message queue, DNS; none excluded.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Exercise date: 2026-10-15"
+            },
+            {
+              "location": "L4",
+              "text": "Recovery exercise completed for full service."
+            },
+            {
+              "location": "L5",
+              "text": "Achieved RTO: 90 minutes; achieved RPO: 15 minutes."
+            },
+            {
+              "location": "L6",
+              "text": "Tested dependencies: identity, database, message queue, DNS; none excluded."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "DR-02",
+      "domain": "Disaster recovery",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "BCP-01 / annual full-service recovery demonstration of Orion Ledger Gateway and critical dependencies. Customer version M7Q2A-1.",
+      "customer_threshold": "Completed test <=365 days; achieved RTO <=240 minutes; RPO <=60 minutes; full dependencies.",
+      "sources": [
+        {
+          "filename": "dr02-report.txt",
+          "sha256": "dbab20c1a8aede13d4aa3003b1cecb2093033b4bc08d4cb3b2b3940b052bb4dd",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nExercise date: 2026-11-01\nRecovery exercise completed.\nAchieved RTO 300 minutes; achieved RPO 20 minutes.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Exercise date: 2026-11-01"
+            },
+            {
+              "location": "L4",
+              "text": "Recovery exercise completed."
+            },
+            {
+              "location": "L5",
+              "text": "Achieved RTO 300 minutes; achieved RPO 20 minutes."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "DR-03",
+      "domain": "Disaster recovery",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "BCP-01 / annual full-service recovery demonstration of Orion Ledger Gateway and critical dependencies. Customer version M7Q2A-1.",
+      "customer_threshold": "Actual completed full-service exercise <=365 days; achieved RTO <=240, RPO <=60 minutes.",
+      "sources": [
+        {
+          "filename": "dr03-plan.txt",
+          "sha256": "82e2353315bd116afa8885e8c1066910754d761c2ea7d285ea7d87a70ad0604c",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nPolicy effective: 2026-10-01\nTarget RTO 120 minutes and target RPO 30 minutes.\nThe DR plan is reviewed annually.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Policy effective: 2026-10-01"
+            },
+            {
+              "location": "L4",
+              "text": "Target RTO 120 minutes and target RPO 30 minutes."
+            },
+            {
+              "location": "L5",
+              "text": "The DR plan is reviewed annually."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "DR-04",
+      "domain": "Disaster recovery",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "BCP-01 / annual full-service recovery demonstration of Orion Ledger Gateway and critical dependencies. Customer version M7Q2A-1.",
+      "customer_threshold": "Recovery exercise <=365 days, achieved RTO <=240, RPO <=60 and critical dependency coverage.",
+      "sources": [
+        {
+          "filename": "dr04-old-test.txt",
+          "sha256": "df6b3a9e3f75f4d68d528995e9c9feda58e7d2a1228a4f96b72e66b6ae570448",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nExercise date: 2025-01-01\nRecovery exercise completed with RTO 80 minutes, RPO 10 minutes and identity/database tested.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Exercise date: 2025-01-01"
+            },
+            {
+              "location": "L4",
+              "text": "Recovery exercise completed with RTO 80 minutes, RPO 10 minutes and identity/database tested."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "DR-05",
+      "domain": "Disaster recovery",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "BCP-01 / annual full-service recovery demonstration of Orion Ledger Gateway and critical dependencies. Customer version M7Q2A-1.",
+      "customer_threshold": "Recovery <=365 days; RTO <=240, RPO <=60 and all critical dependencies included.",
+      "sources": [
+        {
+          "filename": "dr05-report.txt",
+          "sha256": "6966ca34ed4d7712a1ed0debf8f274153e27bfeac451d54ded0bef0e005e1ba0",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nExercise date: 2026-10-20\nRecovery exercise completed; achieved RTO 75 minutes and RPO 10 minutes.\nDatabase and queue tested; identity service deliberately excluded.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Exercise date: 2026-10-20"
+            },
+            {
+              "location": "L4",
+              "text": "Recovery exercise completed; achieved RTO 75 minutes and RPO 10 minutes."
+            },
+            {
+              "location": "L5",
+              "text": "Database and queue tested; identity service deliberately excluded."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case_id": "DR-06",
+      "domain": "Disaster recovery",
+      "assessed_service": "Orion Ledger Gateway",
+      "environment": "production",
+      "as_of": "2026-11-29",
+      "requirement": "BCP-01 / annual full-service recovery demonstration of Orion Ledger Gateway and critical dependencies. Customer version M7Q2A-1.",
+      "customer_threshold": "One completed exercise <=365 days must bind both achieved RTO <=240 and RPO <=60 to the same exercise, with full scope.",
+      "sources": [
+        {
+          "filename": "dr06-a.txt",
+          "sha256": "c5e3b0e95f5a8a6185eef814d7f08691657ee2fefbc6fc12de07bb6853f7f6d2",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nExercise ID: A; date: 2026-10-01\nExercise completed; achieved RTO 100 minutes.\nRPO measurement not taken.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Exercise ID: A; date: 2026-10-01"
+            },
+            {
+              "location": "L4",
+              "text": "Exercise completed; achieved RTO 100 minutes."
+            },
+            {
+              "location": "L5",
+              "text": "RPO measurement not taken."
+            }
+          ]
+        },
+        {
+          "filename": "dr06-b.txt",
+          "sha256": "6d20e9ef6eccc1bab4234b651fc81d529fdc610cf6e59819b3ce4fee17439da8",
+          "content_utf8": "Service: Orion Ledger Gateway\nEnvironment: production\nExercise ID: B; date: 2026-11-01\nExercise completed; achieved RPO 20 minutes.\nRTO measurement not taken.\n",
+          "lines": [
+            {
+              "location": "L1",
+              "text": "Service: Orion Ledger Gateway"
+            },
+            {
+              "location": "L2",
+              "text": "Environment: production"
+            },
+            {
+              "location": "L3",
+              "text": "Exercise ID: B; date: 2026-11-01"
+            },
+            {
+              "location": "L4",
+              "text": "Exercise completed; achieved RPO 20 minutes."
+            },
+            {
+              "location": "L5",
+              "text": "RTO measurement not taken."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

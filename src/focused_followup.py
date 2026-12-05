@@ -16,10 +16,10 @@ from src.guided_assessment_demo import active_actions, record_action, row_finger
 from src.organization_methodology import OrganizationMethodology
 from src.tls_assurance import TlsThreshold
 from src.upload_assessment import UploadAssessment, record_upload_review
-from src.upload_evaluation import _explicit_tls_port_observation, evaluate_uploads
+from src.upload_evaluation import _explicit_tls_port_observation, evaluate_uploads, source_kind_review_candidates
 
 
-GENERATOR_VERSION = "M7-focused-followup-3"
+GENERATOR_VERSION = "M7-focused-followup-4"
 _FIELDS = frozenset(("schema_version", "generator_version", "request_fingerprint",
     "requirement_id", "question", "dimensions", "row_fingerprint", "action_recorded_at",
     "draft_fingerprint", "action_index"))
@@ -72,8 +72,8 @@ def _citations(row, evaluation, extra=()):
     result, seen = [], set()
     # Candidate exceptions come first so a bounded summary cannot hide their
     # cited basis behind benign context. Full originals remain in the report.
-    facts = sorted(evaluation["facts"], key=lambda f: f["direction"] != "adverse")
-    for item in [*extra, *facts, *(c for source in evaluation["sources"] for c in source["context_citations"])]:
+    candidates = sorted([*extra, *evaluation['facts']], key=lambda f: f.get('direction') != 'adverse')
+    for item in [*candidates, *(c for source in evaluation["sources"] for c in source["context_citations"])]:
         found = originals.get(item["source_id"])
         if found is None:
             continue
@@ -303,10 +303,18 @@ def draft_followup(model, requirement_id):
         uncertainties.append("The source contains multiple exercise/test identifiers; one document does not "
             "establish that completion and achieved metrics belong to the same exercise.")
     incomplete = any("incomplete:" in issue for issue in uncertainties)
+    kind_review = source_kind_review_candidates(evaluation)
+    action = "vendor_followup"
     if incomplete:
         dimensions, question = ["source_context"], ("Provide a complete, current, in-scope technical original for this "
             "requirement and clarify its source context; the retained source exceeds the bounded candidate review "
             "or has incomplete extraction, so a narrower technical request cannot safely be inferred.")
+    elif kind_review:
+        action = "analyst_source_validation"
+        dimensions, question = ["source_kind"], ("Review the already supplied cited technical claims against the full "
+            "original and validate its source type, claim meanings and bindings before relying on them. Preserve positive and adverse claims "
+            "as unconfirmed; absent genre boilerplate does not establish a missing vendor document. "
+            "Request additional evidence only after an analyst confirms an actual information gap.")
     elif (requirement_id == "ENC-01" and evaluation["preview"]["conflicts"]
             and _tls_conflict_identity_ambiguous(facts)):
         # Historical comparison subjects omit endpoint qualifiers. Opposing
@@ -337,8 +345,8 @@ def draft_followup(model, requirement_id):
     _text(question, 1200)
     fingerprint = row_fingerprint(model, row)
     draft = {"schema_version": 1, "generator_version": GENERATOR_VERSION,
-        "requirement_id": requirement_id, "question": question, "dimensions": dimensions,
-        "citations": _citations(row, evaluation, exercise_ambiguity), "uncertainties": uncertainties,
+        "requirement_id": requirement_id, "action": action, "question": question, "dimensions": dimensions,
+        "citations": _citations(row, evaluation, (*kind_review, *exercise_ambiguity)), "uncertainties": uncertainties,
         "threshold": mapping.threshold.describe(), "customer_policy_id": mapping.requirement.customer_policy_id,
         "policy_version": mapping.requirement.policy_version, "service": mapping.requirement.service,
         "environment": mapping.requirement.environment, "row_fingerprint": fingerprint}
@@ -380,6 +388,8 @@ def record_followup(model, actions, requirement_id, *, draft_fingerprint, ration
     draft = draft_followup(model, requirement_id)
     if draft is None or draft["fingerprint"] != draft_fingerprint:
         raise ValueError("Follow-up draft is stale or unavailable.")
+    if draft['action'] != 'vendor_followup':
+        raise ValueError("Validate the retained source type with an analyst before requesting vendor evidence.")
     revised, _ = record_upload_review(model, actions, requirement_id, "Request Evidence", draft["question"],
         confirms_insufficiency=confirms_insufficiency, analyst=analyst)
     # Discard the generated discussion annotation, retaining its insufficiency
@@ -406,7 +416,7 @@ def current_followup(model, actions, followups, requirement_id):
         if action.action != "Request Evidence" or action not in active_actions(model, actions):
             return None
         draft = draft_followup(model, requirement_id)
-        if draft is None:
+        if draft is None or draft['action'] != 'vendor_followup':
             return None
         records = [validate_followup(record) for record in followups]
         for record in reversed(records):
