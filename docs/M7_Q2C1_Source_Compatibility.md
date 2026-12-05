@@ -38,6 +38,8 @@ The original lane preserves every authored byte. The envelope explicitly adds
 declared genre headers and, for DR-06, a header repeating the existing exercise
 date. It has different hashes and citation offsets and is never scored as the
 original benchmark. No answer key or adjudicated labels are included or used.
+These published inputs are regression fixtures, not a sealed independent
+accuracy holdout.
 The runner's zero exit status alone is insufficient: require all 18 cases to
 report `executed`, valid citations and unchanged governance in each lane.
 
@@ -72,11 +74,22 @@ require human confirmation; no control, risk or vendor approval is granted.
 
 ## Verification
 
+The follow-on mixed-source review reproduced four failures on `fe3bbea`: TLS
+and DR in both upload orders retained adverse citations but replaced exception
+triage with generic source-kind review. A shared bounded message prefix now
+puts an eligible, unconfirmed adverse candidate first on both next-action
+surfaces. Source-kind validation remains an analyst-only action; it cannot
+request vendor evidence. Ineligible adverse claims are not promoted, and
+endpoint/exercise bindings and opposing accounts still require review.
+This does not change eligibility, grammar, stored records or generator version.
+PR #68 compatibility remains a separate integration gate after owner-authorized
+integration; its standalone CI and this PR's CI do not prove the combined tree.
+
 Compile before pytest, using isolated synthetic SQLite/PostgreSQL and Chromium:
 
 ```bash
-python -m py_compile app.py src/upload_evaluation.py src/focused_followup.py src/synthetic_analyst_workspace.py src/guided_assessment_package.py tests/test_m7_q2c1_source_compatibility.py tests/test_m7_q2b_shadow_replay.py tests/fixtures/m7_q2b/run_shadow.py tests/test_focused_followup.py
-DATABASE_URL=sqlite:///:memory: pytest -q tests/test_m7_q2c1_source_compatibility.py tests/test_m7_q2b_shadow_replay.py tests/test_upload_evaluation.py tests/test_focused_followup.py tests/test_focused_state.py tests/test_focused_handoff.py tests/test_focused_upgrade.py
+python -m py_compile app.py src/upload_evaluation.py src/focused_followup.py src/synthetic_analyst_workspace.py src/guided_assessment_package.py tests/test_m7_q2c1_source_compatibility.py tests/test_m7_q2c1_adverse_priority.py tests/test_m7_q2b_shadow_replay.py tests/fixtures/m7_q2b/run_shadow.py tests/test_focused_followup.py
+DATABASE_URL=sqlite:///:memory: pytest -q tests/test_m7_q2c1_source_compatibility.py tests/test_m7_q2c1_adverse_priority.py tests/test_m7_q2b_shadow_replay.py tests/test_upload_evaluation.py tests/test_focused_followup.py tests/test_focused_state.py tests/test_focused_handoff.py tests/test_focused_upgrade.py
 LMA_REQUIRE_BROWSER_TESTS=1 DATABASE_URL=sqlite:///:memory: pytest -q
 # Repeat focused and complete suites against a disposable PostgreSQL 16 database.
 # GITHUB_ACTIONS=true enables UUID-owned PostgreSQL fixture schemas locally.

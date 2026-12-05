@@ -16,7 +16,7 @@ from src.guided_assessment_demo import active_actions, record_action, row_finger
 from src.organization_methodology import OrganizationMethodology
 from src.tls_assurance import TlsThreshold
 from src.upload_assessment import UploadAssessment, record_upload_review
-from src.upload_evaluation import _explicit_tls_port_observation, evaluate_uploads, source_kind_review_candidates
+from src.upload_evaluation import _explicit_tls_port_observation, adverse_review_priority, evaluate_uploads, source_kind_review_candidates
 
 
 GENERATOR_VERSION = "M7-focused-followup-4"
@@ -311,7 +311,7 @@ def draft_followup(model, requirement_id):
             "or has incomplete extraction, so a narrower technical request cannot safely be inferred.")
     elif kind_review:
         action = "analyst_source_validation"
-        dimensions, question = ["source_kind"], ("Review the already supplied cited technical claims against the full "
+        dimensions, question = ["source_kind"], adverse_review_priority(evaluation) + ("Review the already supplied cited technical claims against the full "
             "original and validate its source type, claim meanings and bindings before relying on them. Preserve positive and adverse claims "
             "as unconfirmed; absent genre boilerplate does not establish a missing vendor document. "
             "Request additional evidence only after an analyst confirms an actual information gap.")

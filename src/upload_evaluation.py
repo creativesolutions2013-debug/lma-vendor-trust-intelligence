@@ -131,6 +131,20 @@ def source_kind_review_candidates(evaluation):
             and not fact['eligible_for_preview'] and not fact['local_context_uncertainties']]
 
 
+def adverse_review_priority(evaluation):
+    """Keep an eligible exception ahead of type review without requesting files."""
+    adverse = next((fact for fact in evaluation['facts']
+                    if fact['eligible_for_preview'] and fact['direction'] == 'adverse'), None)
+    if adverse is None:
+        return ''
+    comparison = adverse['comparison']
+    if len(comparison) > 320:
+        comparison = 'see the exact adverse quotations and captured customer threshold'
+    return ('First triage the cited unconfirmed candidate threshold breach: ' + comparison + '. '
+            'Verify source meanings and endpoint/exercise bindings; retain opposing accounts '
+            'before drawing conclusions. ')
+
+
 def evaluate_uploads(intake, bounds, requirement_id, threshold):
     """Return source-bound Observation candidates and a separate if-confirmed preview.
 
@@ -274,7 +288,7 @@ def evaluate_uploads(intake, bounds, requirement_id, threshold):
         'next_action': next_action, 'limitations': LIMITATION,
     }
     if source_kind_review_candidates(evaluation):
-        evaluation['next_action'] = ('Review the already supplied cited claims and validate their source type '
+        evaluation['next_action'] = adverse_review_priority(evaluation) + ('Review the already supplied cited claims and validate their source type '
             'against the full original; a missing genre header is not a missing vendor document. '
             'Request additional evidence only after an analyst confirms an actual information gap.')
         if result.outcome == 'Evidence Missing':
