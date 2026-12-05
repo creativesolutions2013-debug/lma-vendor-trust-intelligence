@@ -72,7 +72,11 @@ def _citations(row, evaluation, extra=()):
     result, seen = [], set()
     # Candidate exceptions come first so a bounded summary cannot hide their
     # cited basis behind benign context. Full originals remain in the report.
-    candidates = sorted([*extra, *evaluation['facts']], key=lambda f: f.get('direction') != 'adverse')
+    # Keep the leading eligible exception's source basis inside the citation cap,
+    # ahead of untyped adverse claims. Preserve all other relative priorities.
+    candidates = sorted([*extra, *evaluation['facts']], key=lambda f: (
+        f.get('direction') != 'adverse',
+        not (f.get('direction') == 'adverse' and f.get('eligible_for_preview') is True)))
     for item in [*candidates, *(c for source in evaluation["sources"] for c in source["context_citations"])]:
         found = originals.get(item["source_id"])
         if found is None:

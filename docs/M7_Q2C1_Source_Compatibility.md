@@ -81,6 +81,10 @@ puts an eligible, unconfirmed adverse candidate first on both next-action
 surfaces. Source-kind validation remains an analyst-only action; it cannot
 request vendor evidence. Ineligible adverse claims are not promoted, and
 endpoint/exercise bindings and opposing accounts still require review.
+Two further mixed-source boundary failures showed that untyped adverse quotes
+could fill the citation cap and omit the leading eligible claim's quotation.
+Eligible adverse citations now precede other adverse citations, retaining the
+32-citation cap and all other relative ordering; full original quotes stay exact.
 This does not change eligibility, grammar, stored records or generator version.
 PR #68 compatibility remains a separate integration gate after owner-authorized
 integration; its standalone CI and this PR's CI do not prove the combined tree.

@@ -153,3 +153,29 @@ def test_long_endpoint_keeps_priority_bounded_and_full_original_citation():
     assert draft['citations'][0]['quote'] == body
     assert draft['action'] == 'analyst_source_validation'
     _assert_exact_provenance((typed, untyped), draft['citations'])
+
+
+@pytest.mark.parametrize('untyped_first', (False, True), ids=('typed-first', 'untyped-first'))
+def test_leading_eligible_exception_keeps_its_quote_at_citation_cap(untyped_first):
+    policy = OrganizationMethodology.from_dict(default_definition())
+    intake = Intake('priority-citation-cap', 'Synthetic Alder', 'Synthetic Alder service',
+        'Synthetic mixed-source citation boundary', as_of=date(2026, 11, 29),
+        organization_id=policy.definition['organization_id'], methodology=policy)
+    body = '\n'.join(f'Achieved RTO {300 + n} minutes.' for n in range(35))
+    untyped = _source(intake, 'BCP-01', 'untyped-many.txt', 'Operator notes', body)
+    typed = _source(intake, 'BCP-01', 'typed-priority.txt', 'DR exercise results',
+        'Achieved RTO 900 minutes and RPO 8 minutes.')
+    uploads = (untyped, typed) if untyped_first else (typed, untyped)
+    model = build_assessment(intake, uploads)
+    before = report_payload(model, ())
+    draft = draft_followup(model, 'BCP-01')
+    assert draft['action'] == 'analyst_source_validation'
+    assert '900' in draft['question'] and '240' in draft['question']
+    assert len(draft['citations']) == 32
+    _assert_exact_provenance(uploads, draft['citations'])
+    assert any(citation['filename'] == 'untyped-many.txt' for citation in draft['citations'])
+    assert report_payload(model, ()) == before
+    assert before['risk']['residual_score'] is None and not before['risk']['approved_risk']
+    assert not before['review_completion']['vendor_approved']
+    assert draft['citations'][0]['filename'] == 'typed-priority.txt'
+    assert draft['citations'][0]['quote'] == 'Achieved RTO 900 minutes and RPO 8 minutes.'
