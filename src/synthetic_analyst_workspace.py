@@ -369,7 +369,9 @@ def _render_threshold_evaluation(row, evaluation, draft, request, csrf, revision
             parts.append(f'<p>{e(uncertainty)}</p>')
     parts.extend(['</details>', f'<p>{e(evaluation["limitations"])}</p>'])
     if draft:
-        parts.append(f'<p><strong>Next smallest proposed question:</strong> {e(draft["question"])}</p>')
+        label = ('Analyst source validation (not a vendor question)' if draft['action'] == 'analyst_source_validation'
+                 else 'Next smallest proposed question')
+        parts.append(f'<p><strong>{label}:</strong> {e(draft["question"])}</p>')
         parts.append('<p>Review the original first. Request more evidence only if the current material '
                      'cannot resolve this gap. No question is sent automatically.</p>')
     hidden = (f'<input type="hidden" name="csrf" value="{e(csrf)}">'
@@ -379,7 +381,7 @@ def _render_threshold_evaluation(row, evaluation, draft, request, csrf, revision
         parts.extend([f'<p><strong>Current analyst follow-up:</strong> {e(request["question"])}</p>',
             f'<form method="post" action="/follow-up/invite">{hidden}'
             '<button>Create focused local invitation</button></form>'])
-    elif draft:
+    elif draft and draft['action'] == 'vendor_followup':
         parts.append(f'<form id="focused-{e(row["requirement_id"])}" method="post" action="/follow-up/request">{hidden}'
             f'<input type="hidden" name="draft_fingerprint" value="{e(draft["fingerprint"])}">'
             '<label>Why additional evidence is needed <textarea name="rationale" maxlength="1200" required></textarea></label>'

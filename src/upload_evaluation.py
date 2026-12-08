@@ -14,7 +14,7 @@ from src.evidence_source_validation import segment_id
 from src.tls_assurance import TlsThreshold, evaluate_tls, tls_direction, TLS_SIGNALS
 from src.dr_assurance import DrThreshold, evaluate_dr, dr_direction, DR_SIGNALS
 
-VERSION = 'M5B-candidates-12'
+VERSION = 'M7-Q2C1-candidates-13'
 MAX_LINES = 2000
 MAX_LINE_CHARS = 2000
 MAX_FACTS = 128
@@ -24,6 +24,9 @@ GENRES = {
     'configuration': r'(?:(?:synthetic|TLS)\s+)*(?:configuration|config)(?:\s+(?:export|report|record))?',
     'test': r'(?:(?:synthetic|DR|recovery|disaster recovery|TLS)\s+)*(?:exercise|test|scan)\s+(?:results?|report|record)',
 }
+MISSING_KIND = 'Source-stated kind is missing or ambiguous; uploader declaration is not verification.'
+OPERATING_TYPE_LIMITATION = 'Policy, plan, assertion or unknown type is not technical operating proof for this requirement.'
+ORGANIZATION_KIND_LIMITATION = 'Source kind is not accepted by the captured organization requirement.'
 
 LIMITATION = ('Conservative English/ISO-date candidate extraction for TLS listener configuration/scan statements '
     'and achieved DR exercise metrics only. Every fact and comparison is unconfirmed. '
@@ -92,7 +95,7 @@ def _context(bound, intake, family, age):
     traces = traces[:MAX_FACTS]
     for field in ('service', 'environment', 'date', 'kind'):
         value = extracted[field]
-        if value is None: issues.append('Source-stated ' + field + ' is missing or ambiguous; uploader declaration is not verification.')
+        if value is None: issues.append(MISSING_KIND if field == 'kind' else 'Source-stated ' + field + ' is missing or ambiguous; uploader declaration is not verification.')
         elif str(value).casefold() != str(declared[field]).casefold():
             issues.append(f'Source-stated {field} ({value}) differs from uploader declaration ({declared[field]}).')
     if extracted['service'] and extracted['service'].casefold() != intake.service.casefold(): issues.append('Source service differs from assessed service.')
@@ -105,8 +108,41 @@ def _context(bound, intake, family, age):
         issues.append(f'Source-stated date is missing, invalid, future or older than {age} days.')
     acceptable = ('configuration', 'test') if family == 'ENC-01' else ('test',)
     if extracted['kind'] not in acceptable or bound.source.evidence_kind not in acceptable:
-        issues.append('Policy, plan, assertion or unknown type is not technical operating proof for this requirement.')
-    return rows, extracted, declared, traces, tuple(dict.fromkeys(issues)), observed
+        issues.append(OPERATING_TYPE_LIMITATION)
+    kind_status = ('stated' if extracted['kind'] is not None else
+                   'contradictory' if kinds or type_denials else 'unresolved')
+    return rows, extracted, declared, traces, tuple(dict.fromkeys(issues)), observed, kind_status
+
+
+def source_kind_review_candidates(evaluation):
+    """Retained lexical claims needing type validation, never operating proof.
+
+    Current matching source context may still contain unsupported technical
+    wording. Retain that uncertainty for analyst interpretation along with type;
+    do not turn either parser limitation into a request for the same document.
+    Scope/date conflicts and locally qualified claims retain their abstention.
+    This routes analyst attention; it does not make any candidate eligible.
+    """
+    kind_issues = {MISSING_KIND, OPERATING_TYPE_LIMITATION, ORGANIZATION_KIND_LIMITATION}
+    sources = {source['document_id']: source for source in evaluation['sources']
+               if source['source_kind_status'] == 'unresolved'
+               and set(source['uncertainties']) <= kind_issues}
+    return [fact for fact in evaluation['facts'] if fact['document_id'] in sources
+            and not fact['eligible_for_preview'] and not fact['local_context_uncertainties']]
+
+
+def adverse_review_priority(evaluation):
+    """Keep an eligible exception ahead of type review without requesting files."""
+    adverse = next((fact for fact in evaluation['facts']
+                    if fact['eligible_for_preview'] and fact['direction'] == 'adverse'), None)
+    if adverse is None:
+        return ''
+    comparison = adverse['comparison']
+    if len(comparison) > 320:
+        comparison = 'see the exact adverse quotations and captured customer threshold'
+    return ('First triage the cited unconfirmed candidate threshold breach: ' + comparison + '. '
+            'Verify source meanings and endpoint/exercise bindings; retain opposing accounts '
+            'before drawing conclusions. ')
 
 
 def evaluate_uploads(intake, bounds, requirement_id, threshold):
@@ -121,11 +157,12 @@ def evaluate_uploads(intake, bounds, requirement_id, threshold):
     max_age_days=rule['max_age_days'] if rule else 90 if requirement_id=='ENC-01' else threshold.max_test_age_days
     observations, facts, sources, eligible = [], [], [], []
     for bound in bounds:
-        rows, extracted, declared, traces, issues, observed = _context(bound, intake, requirement_id, max_age_days)
+        rows, extracted, declared, traces, issues, observed, kind_status = _context(bound, intake, requirement_id, max_age_days)
         if rule and bound.source.evidence_kind not in rule['evidence_kinds']:
-            issues += ('Source kind is not accepted by the captured organization requirement.',)
+            issues += (ORGANIZATION_KIND_LIMITATION,)
         source_record = dict(document_id=bound.source.document_id, filename=bound.document.filename,
-                             extracted=extracted, declared=declared, context_citations=traces, uncertainties=list(issues))
+                             extracted=extracted, declared=declared, source_kind_status=kind_status,
+                             context_citations=traces, uncertainties=list(issues))
         sources.append(source_record)
 
         first_fact = len(facts)
@@ -148,6 +185,7 @@ def evaluate_uploads(intake, bounds, requirement_id, threshold):
             facts.append({**asdict(observation), 'document_id': bound.source.document_id,
                           'filename': bound.document.filename, 'confirmed': False, 'direction': direction,
                           'confidence': 'explicit phrase candidate; meaning unverified', 'uncertainties': list(limitation),
+                          'local_context_uncertainties': list(line_uncertainty),
                           'comparison': _comparison(observation, threshold, direction),
                           'eligible_for_preview': not limitation})
             if not limitation and (direction != 'unknown' or dimension in ('enabled_version', 'disabled_version')): eligible.append((observation, direction_source))
@@ -177,6 +215,7 @@ def evaluate_uploads(intake, bounds, requirement_id, threshold):
                         if any(env.casefold() != intake.environment.casefold() for env in port_environments)
                         else ()
                     )
+                    line_uncertainty += port_uncertainty
                     add('enabled_version', version, ordinal, location, line, subject, port_uncertainty)
                     continue
                 versions = list(re.finditer(r'\bTLS\s*v?\s*1\.([0-3])\b', line, re.I))
@@ -239,7 +278,7 @@ def evaluate_uploads(intake, bounds, requirement_id, threshold):
     next_action = (('Validate the cited noncompliant listener and obtain its dated configuration/protocol-rejection scan.' if requirement_id == 'ENC-01' else
                    'Validate the achieved objectives and exclusions; request a corrective exercise covering excluded dependencies.') if adverse else
                   'Resolve source date/type/scope discrepancies and confirm candidate meanings; obtain missing technical coverage or operating proof.')
-    return tuple(observations), evaluator, {
+    evaluation = {
         'requirement_id': requirement_id, 'extractor_version': VERSION, 'threshold': threshold.describe(),
         'status': 'Unverified threshold concern' if adverse else 'Unverified evidence review',
         'authoritative': False, 'semantic_confirmation': False, 'facts': facts, 'sources': sources,
@@ -248,6 +287,14 @@ def evaluate_uploads(intake, bounds, requirement_id, threshold):
                     'missing_dimensions': [c.dimension for c in missing]},
         'next_action': next_action, 'limitations': LIMITATION,
     }
+    if source_kind_review_candidates(evaluation):
+        evaluation['next_action'] = adverse_review_priority(evaluation) + ('Review the already supplied cited claims and validate their source type '
+            'against the full original; a missing genre header is not a missing vendor document. '
+            'Request additional evidence only after an analyst confirms an actual information gap.')
+        if result.outcome == 'Evidence Missing':
+            evaluation['preview']['outcome_if_confirmed'] = 'Needs Review'
+        evaluation['preview']['basis'] += ' Unresolved source type requires analyst validation; missing dimensions do not establish absent documents.'
+    return tuple(observations), evaluator, evaluation
 
 
 def _clauses(rows):
@@ -422,7 +469,7 @@ def _strict_compound_dr_metric(clause, kind):
     Never take the first hour value from an unfinished, qualified, or mixed
     statement. Other narrative durations remain for explicit analyst review.
     """
-    if kind != 'test':
+    if kind not in ('test', None):
         return None
     match = re.fullmatch(
         r'\s*(?:achieved|measured|observed|actual)\s+(RTO|RPO)\s+'
@@ -546,7 +593,10 @@ def _dr_metrics(line, kind, source_line=None):
             simple_suffix = bool(re.fullmatch(r'\s*(?:(?:was|is)\s+)?(?:(?:achieved|measured|observed)\s*)?(?:and\s*)?[.,:!\s]*', suffix, re.I))
             unit = metric.group(3)
             value = Decimal(metric.group(2)) * (60 if unit and unit.lower().startswith('h') else 1)
-            resolved = actual and kind == 'test' and simple_suffix and not uncertain and not compound and unit and value == value.to_integral_value()
+            # Recognize the same bounded lexical claim in an untyped original.
+            # _context's missing-kind uncertainty still excludes it from preview;
+            # neither uploader metadata nor this phrase establishes test evidence.
+            resolved = actual and kind in ('test', None) and simple_suffix and not uncertain and not compound and unit and value == value.to_integral_value()
             inherited = bool(resolved)
             if resolved:
                 yield 'achieved_'+metric.group(1).lower()+'_minutes', int(value), ()
@@ -572,7 +622,7 @@ def source_metadata_suggestion(bound, intake):
     Fields remain independent: an ambiguous date never prevents a clear type from
     being offered, or becomes a date default. Stale dates remain stale on evaluation.
     """
-    _, extracted, _, citations, issues, observed = _context(bound, intake, 'ENC-01', 90)
+    _, extracted, _, citations, issues, observed, _ = _context(bound, intake, 'ENC-01', 90)
     in_scope = (extracted['service'] and extracted['environment']
         and extracted['service'].casefold() == intake.service.casefold()
         and extracted['environment'].casefold() == intake.environment.casefold())

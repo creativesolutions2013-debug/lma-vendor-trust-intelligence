@@ -32,6 +32,18 @@ jobs:
           pip install -r requirements.txt
           pip install pytest playwright==1.65.2
 
+      - name: Compile M7-Q1 evidence-to-question regression before tests
+        run: python -m py_compile app.py tests/test_m7_q1_evidence_question_quality.py
+
+      - name: Verify M7-Q1 source-bound evidence-to-question quality
+        run: pytest -q tests/test_m7_q1_evidence_question_quality.py
+
+      - name: Compile M7-Q2C1 source compatibility before tests
+        run: python -m py_compile app.py src/upload_evaluation.py src/focused_followup.py src/synthetic_analyst_workspace.py src/guided_assessment_package.py tests/test_m7_q2c1_source_compatibility.py tests/test_m7_q2c1_adverse_priority.py tests/test_m7_q2b_shadow_replay.py tests/fixtures/m7_q2b/run_shadow.py tests/test_focused_followup.py
+
+      - name: Verify M7-Q2C1 original and derived source compatibility
+        run: pytest -q tests/test_m7_q2c1_source_compatibility.py tests/test_m7_q2c1_adverse_priority.py tests/test_m7_q2b_shadow_replay.py
+
       - name: Compile application and M5D evaluator before tests
         run: python -m py_compile app.py src/assessment_worklist.py src/upload_assessment.py src/upload_evaluation.py src/upload_assessment_ui.py src/guided_assessment_demo.py src/guided_assessment_package.py tests/test_upload_assessment.py tests/test_upload_assessment_ui.py tests/test_guided_assessment_demo_ui.py tests/test_upload_followup.py tests/test_e2e_intake_progressive_disclosure.py tests/test_e2e_analyst_pilot.py
 
@@ -138,6 +150,18 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest playwright==1.65.2
+
+      - name: Compile M7-Q1 evidence-to-question regression before PostgreSQL tests
+        run: python -m py_compile app.py tests/test_m7_q1_evidence_question_quality.py
+
+      - name: Verify M7-Q1 source-bound evidence-to-question quality on PostgreSQL
+        run: pytest -q tests/test_m7_q1_evidence_question_quality.py
+
+      - name: Compile M7-Q2C1 source compatibility before PostgreSQL tests
+        run: python -m py_compile app.py src/upload_evaluation.py src/focused_followup.py src/synthetic_analyst_workspace.py src/guided_assessment_package.py tests/test_m7_q2c1_source_compatibility.py tests/test_m7_q2c1_adverse_priority.py tests/test_m7_q2b_shadow_replay.py tests/fixtures/m7_q2b/run_shadow.py tests/test_focused_followup.py
+
+      - name: Verify M7-Q2C1 original and derived source compatibility on PostgreSQL
+        run: pytest -q tests/test_m7_q2c1_source_compatibility.py tests/test_m7_q2c1_adverse_priority.py tests/test_m7_q2b_shadow_replay.py
 
       - name: Compile application and M5D evaluator before PostgreSQL tests
         run: python -m py_compile app.py src/assessment_worklist.py src/upload_assessment.py src/upload_evaluation.py src/upload_assessment_ui.py src/guided_assessment_demo.py src/guided_assessment_package.py tests/test_upload_assessment.py tests/test_upload_assessment_ui.py tests/test_guided_assessment_demo_ui.py tests/test_upload_followup.py tests/test_e2e_intake_progressive_disclosure.py tests/test_e2e_analyst_pilot.py
