@@ -372,6 +372,8 @@ def _render_threshold_evaluation(row, evaluation, draft, request, csrf, revision
         label = ('Analyst source validation (not a vendor question)' if draft['action'] == 'analyst_source_validation'
                  else 'Next smallest proposed question')
         parts.append(f'<p><strong>{label}:</strong> {e(draft["question"])}</p>')
+        if draft.get('citation_limit_notice'):
+            parts.append(f'<p>{e(draft["citation_limit_notice"])}</p>')
         parts.append('<p>Review the original first. Request more evidence only if the current material '
                      'cannot resolve this gap. No question is sent automatically.</p>')
     hidden = (f'<input type="hidden" name="csrf" value="{e(csrf)}">'

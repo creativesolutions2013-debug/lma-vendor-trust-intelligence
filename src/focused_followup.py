@@ -19,7 +19,7 @@ from src.upload_assessment import UploadAssessment, record_upload_review
 from src.upload_evaluation import _explicit_tls_port_observation, adverse_review_priority, evaluate_uploads, source_kind_review_candidates
 
 
-GENERATOR_VERSION = "M7-focused-followup-4"
+GENERATOR_VERSION = "M7-focused-followup-5"
 _FIELDS = frozenset(("schema_version", "generator_version", "request_fingerprint",
     "requirement_id", "question", "dimensions", "row_fingerprint", "action_recorded_at",
     "draft_fingerprint", "action_index"))
@@ -69,7 +69,7 @@ def _citations(row, evaluation, extra=()):
     originals = {segment_id(bound.source.document_id, ordinal): (bound, segment)
                  for bound in row.review.evidence
                  for ordinal, segment in enumerate(bound.document.segments, 1)}
-    result, seen = [], set()
+    retained, seen = [], set()
     # Candidate exceptions come first so a bounded summary cannot hide their
     # cited basis behind benign context. Full originals remain in the report.
     # Keep the leading eligible exception's source basis inside the citation cap,
@@ -89,14 +89,33 @@ def _citations(row, evaluation, extra=()):
         if key in seen:
             continue
         seen.add(key)
-        result.append({"document_id": bound.source.document_id, "source_id": item["source_id"],
+        citation = {"document_id": bound.source.document_id, "source_id": item["source_id"],
             "source_fingerprint": bound.fingerprint, "filename": bound.document.filename,
             "location": segment.location, "quote": item["quote"], "confirmed": False,
             "service": bound.source.service, "environment": bound.source.environment,
-            "observed_on": bound.source.observed_on.isoformat() if bound.source.observed_on else None})
-        if len(result) == 32:
-            break
-    return result
+            "observed_on": bound.source.observed_on.isoformat() if bound.source.observed_on else None}
+        retained.append((item, citation))
+    if len(retained) <= 32:
+        return [citation for _, citation in retained], 0
+    # Represent distinct sources, dimensions and opposing accounts before a
+    # repeated statement can consume the cap. Keep the leading eligible adverse
+    # candidate first, and retain distinct endpoints/values before repetitions.
+    representatives, distinct, repeated = [], [], []
+    groups, meanings = set(), set()
+    for item, citation in retained:
+        group = (citation['document_id'], item.get('dimension', item.get('field', 'source_context')),
+                 item.get('direction'), item.get('eligible_for_preview'))
+        meaning = (group, item.get('subject'), json.dumps(item.get('value', item['quote']), sort_keys=True))
+        if group not in groups:
+            representatives.append(citation)
+        elif meaning not in meanings:
+            distinct.append(citation)
+        else:
+            repeated.append(citation)
+        groups.add(group)
+        meanings.add(meaning)
+    result = [*representatives, *distinct, *repeated]
+    return result[:32], max(0, len(result) - 32)
 
 
 def _exercise_ambiguity(row, facts):
@@ -283,6 +302,31 @@ def _dr_question(facts, threshold):
         "for analyst confirmation.")
 
 
+def _dr_conflicts_need_date_binding(evaluation):
+    """Different dated supporting metrics alone do not establish a contradiction."""
+    conflicts = evaluation["preview"]["conflicts"]
+    if not conflicts or any(check["dimension"] not in
+            ("achieved_rto_minutes", "achieved_rpo_minutes") for check in conflicts):
+        return False
+    facts = {fact["fact_id"]: fact for fact in evaluation["facts"]}
+    if any(fact["eligible_for_preview"] and fact["direction"] == "adverse" for fact in facts.values()):
+        return False
+    dates = {source["document_id"]: source["extracted"]["date"] for source in evaluation["sources"]}
+    for check in conflicts:
+        rows = [facts.get(fact_id) for fact_id in check["fact_ids"]]
+        if not rows or any(row is None or not row["eligible_for_preview"]
+                           or row["direction"] != "support" for row in rows):
+            return False
+        documents = {row["document_id"] for row in rows}
+        if any(len({row["value"] for row in rows if row["document_id"] == document_id}) > 1
+               for document_id in documents):
+            return False
+        observed = {dates.get(document_id) for document_id in documents}
+        if len(documents) < 2 or None in observed or len(observed) != len(documents):
+            return False
+    return True
+
+
 def draft_followup(model, requirement_id):
     """Propose one narrow question from source candidates; mutate nothing."""
     if type(model) is not UploadAssessment or requirement_id not in ("ENC-01", "BCP-01"):
@@ -310,9 +354,11 @@ def draft_followup(model, requirement_id):
     kind_review = source_kind_review_candidates(evaluation)
     action = "vendor_followup"
     if incomplete:
-        dimensions, question = ["source_context"], ("Provide a complete, current, in-scope technical original for this "
-            "requirement and clarify its source context; the retained source exceeds the bounded candidate review "
-            "or has incomplete extraction, so a narrower technical request cannot safely be inferred.")
+        action = "analyst_source_validation"
+        dimensions, question = ["source_context"], adverse_review_priority(evaluation) + ("Review the full already supplied original manually; bounded "
+            "candidate extraction is incomplete, so it cannot establish which technical evidence is missing. "
+            "Preserve its positive and adverse statements as unconfirmed. Request additional evidence only after "
+            "an analyst confirms an actual information gap in the original.")
     elif kind_review:
         action = "analyst_source_validation"
         dimensions, question = ["source_kind"], adverse_review_priority(evaluation) + ("Review the already supplied cited technical claims against the full "
@@ -327,6 +373,12 @@ def draft_followup(model, requirement_id):
         dimensions, question = _tls_binding_question()
         uncertainties.append("Normalized listener/port subjects do not establish that differently qualified "
             "source statements concern the same endpoint; a same-endpoint conflict remains unverified.")
+    elif requirement_id == "BCP-01" and _dr_conflicts_need_date_binding(evaluation):
+        action = "analyst_source_validation"
+        dimensions, question = ["exercise_binding"], ("Review the retained exercise identities and dates before "
+            "requesting a correction: differing dated recovery results within the customer limits alone do not "
+            "establish a contradiction. Confirm which statements concern the same exercise; keep all results "
+            "unconfirmed and request vendor clarification only after an analyst identifies an actual information gap.")
     elif evaluation["preview"]["conflicts"]:
         dimensions, question = ["conflicting_sources"], ("Reconcile the conflicting cited technical statements "
             "for this requirement and identify the current endpoint configuration or same-exercise result; "
@@ -348,9 +400,15 @@ def draft_followup(model, requirement_id):
         dimensions, question = _dr_question(facts, mapping.threshold)
     _text(question, 1200)
     fingerprint = row_fingerprint(model, row)
+    citations, omitted = _citations(row, evaluation, (*kind_review, *exercise_ambiguity))
+    citation_notice = (f'Citation summary limited to 32 quotations; {omitted} additional quotations are omitted. '
+        'Review the full retained originals and candidate evaluation for all adverse and opposing accounts.' if omitted else '')
+    if citation_notice:
+        uncertainties.append(citation_notice)
     draft = {"schema_version": 1, "generator_version": GENERATOR_VERSION,
         "requirement_id": requirement_id, "action": action, "question": question, "dimensions": dimensions,
-        "citations": _citations(row, evaluation, (*kind_review, *exercise_ambiguity)), "uncertainties": uncertainties,
+        "citations": citations, "citation_omitted_count": omitted, "citation_limit_notice": citation_notice,
+        "uncertainties": uncertainties,
         "threshold": mapping.threshold.describe(), "customer_policy_id": mapping.requirement.customer_policy_id,
         "policy_version": mapping.requirement.policy_version, "service": mapping.requirement.service,
         "environment": mapping.requirement.environment, "row_fingerprint": fingerprint}
@@ -393,7 +451,7 @@ def record_followup(model, actions, requirement_id, *, draft_fingerprint, ration
     if draft is None or draft["fingerprint"] != draft_fingerprint:
         raise ValueError("Follow-up draft is stale or unavailable.")
     if draft['action'] != 'vendor_followup':
-        raise ValueError("Validate the retained source type with an analyst before requesting vendor evidence.")
+        raise ValueError("Complete the proposed source validation with an analyst before requesting vendor evidence.")
     revised, _ = record_upload_review(model, actions, requirement_id, "Request Evidence", draft["question"],
         confirms_insufficiency=confirms_insufficiency, analyst=analyst)
     # Discard the generated discussion annotation, retaining its insufficiency
