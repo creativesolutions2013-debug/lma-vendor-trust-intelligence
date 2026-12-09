@@ -14,7 +14,7 @@ from src.evidence_source_validation import segment_id
 from src.tls_assurance import TlsThreshold, evaluate_tls, tls_direction, TLS_SIGNALS
 from src.dr_assurance import DrThreshold, evaluate_dr, dr_direction, DR_SIGNALS
 
-VERSION = 'M7-Q2C1-candidates-14'
+VERSION = 'M7-Q2C1-candidates-15'
 MAX_LINES = 2000
 MAX_LINE_CHARS = 2000
 MAX_FACTS = 128
@@ -549,6 +549,8 @@ def _compound_duration_addendum(source_line, clause, metric_name=None):
         duration = r'\d+(?:\.\d+)?\s*(?:(?:more|additional|extra|further)\s+)?(?:minutes?|mins?|hours?|hrs?)\b'
         additive = (
             re.search(r'\b(?:additional|extra|another|further|plus)\b[^;.!?]*' + duration, fragment, re.I)
+            or re.search(r'\b(?:another|(?:an?|one)\s+(?:additional|extra|further|more))\s+'
+                         r'(?:minutes?|mins?|hours?|hrs?)\b', fragment, re.I)
             or re.search(duration + r'[^;.!?]*\b(?:additional|extra|another|further|more)\b', fragment, re.I)
             or re.search(r'\b\d+(?:\.\d+)?\s+more\s+(?:minutes?|mins?|hours?|hrs?)\b', fragment, re.I)
             or re.search(duration + r'\s+in\s+addition\b', fragment, re.I)

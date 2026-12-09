@@ -19,7 +19,7 @@ from src.upload_assessment import UploadAssessment, record_upload_review
 from src.upload_evaluation import _explicit_tls_port_observation, adverse_review_priority, evaluate_uploads, source_kind_review_candidates
 
 
-GENERATOR_VERSION = "M7-focused-followup-5"
+GENERATOR_VERSION = "M7-focused-followup-6"
 _FIELDS = frozenset(("schema_version", "generator_version", "request_fingerprint",
     "requirement_id", "question", "dimensions", "row_fingerprint", "action_recorded_at",
     "draft_fingerprint", "action_index"))
