@@ -14,7 +14,7 @@ from src.evidence_source_validation import segment_id
 from src.tls_assurance import TlsThreshold, evaluate_tls, tls_direction, TLS_SIGNALS
 from src.dr_assurance import DrThreshold, evaluate_dr, dr_direction, DR_SIGNALS
 
-VERSION = 'M7-Q2C1-candidates-15'
+VERSION = 'M7-Q2C1-candidates-16'
 MAX_LINES = 2000
 MAX_LINE_CHARS = 2000
 MAX_FACTS = 128
@@ -29,6 +29,8 @@ OPERATING_TYPE_LIMITATION = 'Policy, plan, assertion or unknown type is not tech
 ORGANIZATION_KIND_LIMITATION = 'Source kind is not accepted by the captured organization requirement.'
 SECTION_CONTEXT_LIMITATION = ('Candidate extraction is incomplete: explicit illustrative/out-of-scope section '
     'heading requires manual full-original binding review.')
+ADJACENT_DURATION_LIMITATION = ('Candidate extraction is incomplete: adjacent-line additive recovery duration '
+    'requires manual full-original exercise/metric binding review.')
 
 LIMITATION = ('Conservative English/ISO-date candidate extraction for TLS listener configuration/scan statements '
     'and achieved DR exercise metrics only. Every fact and comparison is unconfirmed. '
@@ -109,6 +111,13 @@ def _context(bound, intake, family, age):
                     kind=bound.source.evidence_kind)
     issues = (['Candidate extraction is incomplete: line/context budget exceeded; manually review the full original.']
               if truncated or len(traces) > MAX_FACTS else [])
+    if family == 'BCP-01':
+        adjacent = _adjacent_duration_citations(bound, rows, extracted['kind'], extracted['date'])
+        if adjacent:
+            traces.extend(adjacent)
+            issues.append(ADJACENT_DURATION_LIMITATION)
+            if len(traces) > MAX_FACTS:
+                issues.append('Candidate extraction is incomplete: context budget exceeded; manually review the full original.')
     if section_qualification:
         issues.append(SECTION_CONTEXT_LIMITATION)
     if kinds.intersection(denied_kinds) or (not kinds and bound.source.evidence_kind in denied_kinds): issues.append('Source explicitly denies its technical document type; declarations cannot establish operating evidence.')
@@ -318,6 +327,10 @@ def evaluate_uploads(intake, bounds, requirement_id, threshold):
         evaluation['next_action'] = adverse_review_priority(evaluation) + ('Review the cited section qualification '
             'and full original manually; section boundaries and technical claim bindings are unresolved. '
             'No comparison from that source is eligible until its context is established.')
+    elif any(ADJACENT_DURATION_LIMITATION in source['uncertainties'] for source in sources):
+        evaluation['next_action'] = adverse_review_priority(evaluation) + ('Review the separately cited neighboring '
+            'recovery statements against the full original; their exercise/metric binding and complete achieved '
+            'duration require analyst validation before requesting vendor evidence.')
     return tuple(observations), evaluator, evaluation
 
 
@@ -589,6 +602,34 @@ def _compound_duration_addendum(source_line, clause, metric_name=None):
         if target in explicitly_named or (not explicitly_named and (owner is None or owner == target)):
             return ('Additive recovery duration requires confirmation of the complete achieved metric.',)
     return ()
+
+
+def _adjacent_duration_citations(bound, rows, kind, observed_date):
+    """Qualify neighboring retained lines, never combine their factual quotations."""
+    citations = []
+    for prior, following in zip(rows, rows[1:]):
+        continuation = following[2]
+        if not re.match(r'^(?:the\s+)?(?:restoration|recovery|(?:RTO|RPO)(?:\s+and\s+(?:RTO|RPO))?)'
+                        r'(?:\s+(?:restoration|recovery|replay))?\s+(?:required|needed|took)\b', continuation, re.I):
+            continue
+        # A matching date still needs manual exercise binding; a different date
+        # or explicit other exercise is a boundary, not a transferable addendum.
+        if any(value != observed_date for value in re.findall(r'\b\d{4}-\d{2}-\d{2}\b', continuation)):
+            continue
+        if re.search(r'\b(?:another|different|separate|next|previous|prior|second)\s+'
+                     r'(?:(?:DR|recovery)\s+)?(?:exercise|test)\b', continuation, re.I):
+            continue
+        if prior[1] != following[1] and (prior[1].startswith('Page ') or following[1].startswith('Page ')):
+            continue
+        # The temporary delimiter is used only by the existing uncertainty detector.
+        # Quotes and source identities always remain the two separate original spans.
+        if any(dimension.startswith('achieved_') and not uncertainty
+               and _compound_duration_addendum(prior[2] + '; ' + continuation, prior[2], dimension.split('_')[1])
+               for dimension, _, uncertainty in _dr_metrics(prior[2], kind, prior[2])):
+            citations.extend({**_citation(bound, ordinal, location, quote),
+                              'field': 'adjacent_duration_context', 'value': quote}
+                             for ordinal, location, quote in (prior, following))
+    return citations
 
 
 def _dr_metrics(line, kind, source_line=None):

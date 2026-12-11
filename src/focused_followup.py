@@ -16,10 +16,11 @@ from src.guided_assessment_demo import active_actions, record_action, row_finger
 from src.organization_methodology import OrganizationMethodology
 from src.tls_assurance import TlsThreshold
 from src.upload_assessment import UploadAssessment, record_upload_review
-from src.upload_evaluation import _explicit_tls_port_observation, adverse_review_priority, evaluate_uploads, source_kind_review_candidates
+from src.upload_evaluation import (ADJACENT_DURATION_LIMITATION, _explicit_tls_port_observation,
+    adverse_review_priority, evaluate_uploads, source_kind_review_candidates)
 
 
-GENERATOR_VERSION = "M7-focused-followup-6"
+GENERATOR_VERSION = "M7-focused-followup-7"
 _FIELDS = frozenset(("schema_version", "generator_version", "request_fingerprint",
     "requirement_id", "question", "dimensions", "row_fingerprint", "action_recorded_at",
     "draft_fingerprint", "action_index"))
@@ -359,6 +360,9 @@ def draft_followup(model, requirement_id):
             "candidate extraction is incomplete, so it cannot establish which technical evidence is missing. "
             "Preserve its positive and adverse statements as unconfirmed. Request additional evidence only after "
             "an analyst confirms an actual information gap in the original.")
+        if ADJACENT_DURATION_LIMITATION in uncertainties:
+            question += (" Bind the separately cited neighboring recovery statements to the same dated exercise/metric "
+                "and establish the complete achieved duration against the captured customer limits.")
     elif kind_review:
         action = "analyst_source_validation"
         dimensions, question = ["source_kind"], adverse_review_priority(evaluation) + ("Review the already supplied cited technical claims against the full "
