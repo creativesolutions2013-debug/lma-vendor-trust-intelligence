@@ -14,7 +14,7 @@ from src.evidence_source_validation import segment_id
 from src.tls_assurance import TlsThreshold, evaluate_tls, tls_direction, TLS_SIGNALS
 from src.dr_assurance import DrThreshold, evaluate_dr, dr_direction, DR_SIGNALS
 
-VERSION = 'M7-Q2C1-candidates-13'
+VERSION = 'M7-Q2C1-candidates-16'
 MAX_LINES = 2000
 MAX_LINE_CHARS = 2000
 MAX_FACTS = 128
@@ -27,6 +27,10 @@ GENRES = {
 MISSING_KIND = 'Source-stated kind is missing or ambiguous; uploader declaration is not verification.'
 OPERATING_TYPE_LIMITATION = 'Policy, plan, assertion or unknown type is not technical operating proof for this requirement.'
 ORGANIZATION_KIND_LIMITATION = 'Source kind is not accepted by the captured organization requirement.'
+SECTION_CONTEXT_LIMITATION = ('Candidate extraction is incomplete: explicit illustrative/out-of-scope section '
+    'heading requires manual full-original binding review.')
+ADJACENT_DURATION_LIMITATION = ('Candidate extraction is incomplete: adjacent-line additive recovery duration '
+    'requires manual full-original exercise/metric binding review.')
 
 LIMITATION = ('Conservative English/ISO-date candidate extraction for TLS listener configuration/scan statements '
     'and achieved DR exercise metrics only. Every fact and comparison is unconfirmed. '
@@ -48,6 +52,17 @@ def _citation(bound, ordinal, location, quote):
                 source_fingerprint=bound.fingerprint, filename=bound.document.filename, location=location, quote=quote)
 
 
+def _qualified_section_heading(line, assessed_environment):
+    """Recognize explicit headings only; never guess where their sections end."""
+    heading = line.lstrip('#* ').rstrip('* ').strip()
+    if re.fullmatch(r'(?:examples?|hypothetical(?: examples?)?)\s*:', heading, re.I):
+        return True
+    environment = re.fullmatch(
+        r'(production|test|staging|development|sandbox|non-production)\s+environment'
+        r'(?:\s+(?:results?|observations?))?\s*:', heading, re.I)
+    return bool(environment and environment.group(1).casefold() != assessed_environment.casefold())
+
+
 def _context(bound, intake, family, age):
     scanned = list(islice(_lines(bound), MAX_LINES + 1))
     truncated = len(scanned) > MAX_LINES or any(len(r[2]) > MAX_LINE_CHARS for r in scanned)
@@ -57,7 +72,12 @@ def _context(bound, intake, family, age):
     kinds = set()
     type_denials = []
     denied_kinds = set()
+    section_qualification = False
     for ordinal, location, line in rows:
+        if _qualified_section_heading(line, intake.environment):
+            section_qualification = True
+            traces.append({**_citation(bound, ordinal, location, line),
+                           'field': 'section_context', 'value': line})
         for field, pattern in (
             ('service', r'^Service\s*:\s*(.+?)\s*[.;]?$'),
             ('environment', r'^Environment\s*:\s*(production|test)\s*[.;]?$'),
@@ -91,6 +111,15 @@ def _context(bound, intake, family, age):
                     kind=bound.source.evidence_kind)
     issues = (['Candidate extraction is incomplete: line/context budget exceeded; manually review the full original.']
               if truncated or len(traces) > MAX_FACTS else [])
+    if family == 'BCP-01':
+        adjacent = _adjacent_duration_citations(bound, rows, extracted['kind'], extracted['date'])
+        if adjacent:
+            traces.extend(adjacent)
+            issues.append(ADJACENT_DURATION_LIMITATION)
+            if len(traces) > MAX_FACTS:
+                issues.append('Candidate extraction is incomplete: context budget exceeded; manually review the full original.')
+    if section_qualification:
+        issues.append(SECTION_CONTEXT_LIMITATION)
     if kinds.intersection(denied_kinds) or (not kinds and bound.source.evidence_kind in denied_kinds): issues.append('Source explicitly denies its technical document type; declarations cannot establish operating evidence.')
     traces = traces[:MAX_FACTS]
     for field in ('service', 'environment', 'date', 'kind'):
@@ -294,6 +323,14 @@ def evaluate_uploads(intake, bounds, requirement_id, threshold):
         if result.outcome == 'Evidence Missing':
             evaluation['preview']['outcome_if_confirmed'] = 'Needs Review'
         evaluation['preview']['basis'] += ' Unresolved source type requires analyst validation; missing dimensions do not establish absent documents.'
+    if any(SECTION_CONTEXT_LIMITATION in source['uncertainties'] for source in sources):
+        evaluation['next_action'] = adverse_review_priority(evaluation) + ('Review the cited section qualification '
+            'and full original manually; section boundaries and technical claim bindings are unresolved. '
+            'No comparison from that source is eligible until its context is established.')
+    elif any(ADJACENT_DURATION_LIMITATION in source['uncertainties'] for source in sources):
+        evaluation['next_action'] = adverse_review_priority(evaluation) + ('Review the separately cited neighboring '
+            'recovery statements against the full original; their exercise/metric binding and complete achieved '
+            'duration require analyst validation before requesting vendor evidence.')
     return tuple(observations), evaluator, evaluation
 
 
@@ -485,7 +522,7 @@ def _strict_compound_dr_metric(clause, kind):
     return 'achieved_' + match.group(1).lower() + '_minutes', hours * 60 + minutes
 
 
-def _compound_duration_addendum(source_line, clause):
+def _compound_duration_addendum(source_line, clause, metric_name=None):
     """Attach additive-duration uncertainty to the referenced achieved metric.
 
     Only complete achieved assertions transfer ownership; an explicit RTO/RPO
@@ -497,7 +534,7 @@ def _compound_duration_addendum(source_line, clause):
     own_match = re.search(r'\b(RTO|RPO)\b', clause, re.I)
     if not own_match:
         return ('Recovery metric identity is unclear; verify the entire exercise.',)
-    target = own_match.group(1).casefold()
+    target = (metric_name or own_match.group(1)).casefold()
     owner = None
     for fragment in re.split(CLAUSE_BREAKS, source_line, flags=re.I):
         fragment = fragment.strip()
@@ -516,12 +553,17 @@ def _compound_duration_addendum(source_line, clause):
             fragment, re.I,
         )
         if assertion or postfix:
-            owner = (assertion or postfix).group(1).casefold()
+            # A coordinated achieved pair does not assign an unlabelled extra
+            # duration to just its first metric. Preserve that ambiguity for both.
+            metrics = {value.casefold() for value in re.findall(r'\b(RTO|RPO)\b', fragment, re.I)}
+            owner = (assertion or postfix).group(1).casefold() if len(metrics) == 1 else None
         if fragment == clause.strip():
             continue
         duration = r'\d+(?:\.\d+)?\s*(?:(?:more|additional|extra|further)\s+)?(?:minutes?|mins?|hours?|hrs?)\b'
         additive = (
             re.search(r'\b(?:additional|extra|another|further|plus)\b[^;.!?]*' + duration, fragment, re.I)
+            or re.search(r'\b(?:another|(?:an?|one)\s+(?:additional|extra|further|more))\s+'
+                         r'(?:minutes?|mins?|hours?|hrs?)\b', fragment, re.I)
             or re.search(duration + r'[^;.!?]*\b(?:additional|extra|another|further|more)\b', fragment, re.I)
             or re.search(r'\b\d+(?:\.\d+)?\s+more\s+(?:minutes?|mins?|hours?|hrs?)\b', fragment, re.I)
             or re.search(duration + r'\s+in\s+addition\b', fragment, re.I)
@@ -562,6 +604,34 @@ def _compound_duration_addendum(source_line, clause):
     return ()
 
 
+def _adjacent_duration_citations(bound, rows, kind, observed_date):
+    """Qualify neighboring retained lines, never combine their factual quotations."""
+    citations = []
+    for prior, following in zip(rows, rows[1:]):
+        continuation = following[2]
+        if not re.match(r'^(?:the\s+)?(?:restoration|recovery|(?:RTO|RPO)(?:\s+and\s+(?:RTO|RPO))?)'
+                        r'(?:\s+(?:restoration|recovery|replay))?\s+(?:required|needed|took)\b', continuation, re.I):
+            continue
+        # A matching date still needs manual exercise binding; a different date
+        # or explicit other exercise is a boundary, not a transferable addendum.
+        if any(value != observed_date for value in re.findall(r'\b\d{4}-\d{2}-\d{2}\b', continuation)):
+            continue
+        if re.search(r'\b(?:another|different|separate|next|previous|prior|second)\s+'
+                     r'(?:(?:DR|recovery)\s+)?(?:exercise|test)\b', continuation, re.I):
+            continue
+        if prior[1] != following[1] and (prior[1].startswith('Page ') or following[1].startswith('Page ')):
+            continue
+        # The temporary delimiter is used only by the existing uncertainty detector.
+        # Quotes and source identities always remain the two separate original spans.
+        if any(dimension.startswith('achieved_') and not uncertainty
+               and _compound_duration_addendum(prior[2] + '; ' + continuation, prior[2], dimension.split('_')[1])
+               for dimension, _, uncertainty in _dr_metrics(prior[2], kind, prior[2])):
+            citations.extend({**_citation(bound, ordinal, location, quote),
+                              'field': 'adjacent_duration_context', 'value': quote}
+                             for ordinal, location, quote in (prior, following))
+    return citations
+
+
 def _dr_metrics(line, kind, source_line=None):
     """Qualify each metric locally; simple coordinated achieved pairs may inherit.
 
@@ -599,7 +669,8 @@ def _dr_metrics(line, kind, source_line=None):
             resolved = actual and kind in ('test', None) and simple_suffix and not uncertain and not compound and unit and value == value.to_integral_value()
             inherited = bool(resolved)
             if resolved:
-                yield 'achieved_'+metric.group(1).lower()+'_minutes', int(value), ()
+                yield ('achieved_'+metric.group(1).lower()+'_minutes', int(value),
+                       _compound_duration_addendum(source_line, clause, metric.group(1)))
             else:
                 yield 'unresolved_metric', metric.group(0), ('Achieved metric, actual exercise context, full duration or unambiguous units are missing; confirm the entire metric clause.',)
 

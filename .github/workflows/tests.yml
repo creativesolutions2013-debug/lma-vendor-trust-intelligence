@@ -9,6 +9,7 @@ on:
     branches:
       - main
       - feature/m4c2b-tenant-read-boundary
+      - feature/m7-integrated-evidence-quality
 
 jobs:
   test:
@@ -31,6 +32,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest playwright==1.65.2
+
+      - name: Compile independent PR70 assurance challenges before tests
+        run: python -m py_compile app.py src/upload_evaluation.py src/focused_followup.py src/synthetic_analyst_workspace.py src/guided_assessment_package.py tests/test_pr70_citation_challenge.py tests/test_pr70_dr_duration_challenge.py tests/test_pr70_followup_boundary_challenge.py tests/test_pr70_section_context_challenge.py
+
+      - name: Verify independent PR70 assurance challenges
+        run: pytest -q tests/test_pr70_citation_challenge.py tests/test_pr70_dr_duration_challenge.py tests/test_pr70_followup_boundary_challenge.py tests/test_pr70_section_context_challenge.py
 
       - name: Compile M7-Q1 evidence-to-question regression before tests
         run: python -m py_compile app.py tests/test_m7_q1_evidence_question_quality.py
@@ -150,6 +157,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest playwright==1.65.2
+
+      - name: Compile independent PR70 assurance challenges before PostgreSQL tests
+        run: python -m py_compile app.py src/upload_evaluation.py src/focused_followup.py src/synthetic_analyst_workspace.py src/guided_assessment_package.py tests/test_pr70_citation_challenge.py tests/test_pr70_dr_duration_challenge.py tests/test_pr70_followup_boundary_challenge.py tests/test_pr70_section_context_challenge.py
+
+      - name: Verify independent PR70 assurance challenges on PostgreSQL
+        run: pytest -q tests/test_pr70_citation_challenge.py tests/test_pr70_dr_duration_challenge.py tests/test_pr70_followup_boundary_challenge.py tests/test_pr70_section_context_challenge.py
 
       - name: Compile M7-Q1 evidence-to-question regression before PostgreSQL tests
         run: python -m py_compile app.py tests/test_m7_q1_evidence_question_quality.py
