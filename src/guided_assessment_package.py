@@ -107,9 +107,12 @@ def summary_html(report):
                          f'{e(request["question"])}</p>')
         parts.append('<p>Each request records an analyst insufficiency judgment, not technical fact confirmation.</p>')
     if report.get('focused_followup_drafts'):
-        parts.append('<h2>Next smallest proposed questions (not sent)</h2>')
+        parts.append('<h2>Proposed next actions (not sent)</h2>')
         for draft in report['focused_followup_drafts']:
-            parts.append(f'<p>{e(draft["requirement_id"])} · {e(draft["question"])}</p>')
+            audience = 'Analyst source validation' if draft['action'] == 'analyst_source_validation' else 'Proposed vendor question'
+            parts.append(f'<p>{e(draft["requirement_id"])} · {audience} · {e(draft["question"])}</p>')
+            if draft.get('citation_limit_notice'):
+                parts.append(f'<p>{e(draft["citation_limit_notice"])}</p>')
     if report.get('evidence_gap_reviews'):
         parts.append('<h2>Evidence-gap review records (not technical confirmations or approvals)</h2>')
         for review in report['evidence_gap_reviews']:
