@@ -13,6 +13,7 @@ from test_focused_vendor_journey import (
     _RequestForms, _assert_export, _deliver, _invite, _record_request,
     _saved, _seed, vendor_pilot,
 )
+from test_resumable_assessment import assessment_ctx  # fixture dependency for vendor_pilot
 from test_synthetic_analyst_pilot import _Forms
 from test_synthetic_vendor_journey import _vendor_login
 
