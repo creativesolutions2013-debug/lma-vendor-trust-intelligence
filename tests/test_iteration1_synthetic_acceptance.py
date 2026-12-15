@@ -62,7 +62,7 @@ def test_iteration1_single_journey_exception_gap_focused_response_resume_export(
     assert report["risk"]["residual_score"] is None
     assert report["review_completion"]["vendor_approved"] is False
 
-    # A separate vendor identity answers the precise current question.
+    # Existing authorized flow requires the analyst to finish the initial review\n    # before issuing its focused, purpose-bound vendor invitation.\n    initial_finish = _Forms(pilot.client.request("GET", "/").body).forms["/finish"]\n    assert pilot.client.request("POST", "/finish", fields=initial_finish, follow=True).status == 200\n\n    # A separate vendor identity answers the precise current question.
     invitation, invitation_page = _invite(pilot, "BCP-01", focused=True)
     assert escape(request["question"], quote=True).encode() in invitation_page.body
     _deliver(pilot, invitation, "vendor-dr-response.txt", originals["vendor-dr-response.txt"])
