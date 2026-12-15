@@ -289,6 +289,7 @@ def test_chromium_captured_vendor_tls_dr_focused_response_report_and_fresh_login
         analyst, vendor = analyst_context.new_page(), vendor_context.new_page()
         try:
             _browser_login(analyst, pilot)
+            analyst.locator('#pilot-progress').get_by_text('Attach synthetic evidence and save', exact=False).wait_for()
             form = analyst.locator('form[action="/save"]')
             form.locator('input[type="file"]').set_input_files({
                 'name': 'dr-policy.txt', 'mimeType': 'text/plain', 'buffer': originals['dr-policy.txt']})
@@ -325,6 +326,7 @@ def test_chromium_captured_vendor_tls_dr_focused_response_report_and_fresh_login
             focused.locator('textarea[name="rationale"]').fill('The cited exercise excludes identity-provider coverage.')
             focused.locator('input[name="confirms_insufficiency"]').check()
             focused.get_by_role('button', name='Request focused evidence', exact=True).click()
+            analyst.locator('#pilot-progress').get_by_text('Review the current focused question', exact=False).wait_for()
             analyst.get_by_role('button', name='Finish review', exact=True).click()
             analyst.get_by_role('button', name='Create focused local invitation', exact=True).click()
             token = analyst.locator('input[readonly]').input_value()
@@ -332,8 +334,11 @@ def test_chromium_captured_vendor_tls_dr_focused_response_report_and_fresh_login
             assert 'RTO' not in question and 'RPO' not in question
             submit_and_capture(token, 'vendor-dr-response.txt')
             analyst.get_by_text('Earlier completion is stale. Review the changed context and explicitly finish again.', exact=True).wait_for()
+            analyst.locator('#pilot-progress').get_by_text('Review changed evidence', exact=False).wait_for()
             analyst.get_by_text('Response captured; reassess the cited sources.', exact=False).wait_for()
             analyst.get_by_role('button', name='Finish review', exact=True).click()
+            analyst.locator('#pilot-progress').get_by_text('Download the assessment package', exact=False).wait_for()
+            analyst.locator('#pilot-progress').get_by_text('does not approve a vendor', exact=False).wait_for()
             analyst.get_by_role('button', name='Sign out', exact=True).click()
             _browser_login(analyst, pilot)
             with analyst.expect_download() as downloading:

@@ -394,6 +394,43 @@ def _render_threshold_evaluation(row, evaluation, draft, request, csrf, revision
     return ''.join(parts)
 
 
+def _pilot_progress(result):
+    """Read-only guide from the resumed authorized report, never from browser state."""
+    if result is None:
+        next_action = "Attach synthetic evidence and save to begin the assessment."
+        stages = ("Start with evidence", "Evaluate sources", "Review gaps and findings",
+                  "Resolve necessary vendor follow-up", "Finish provisional review and export")
+        states = ("Next", "Later", "Later", "Only if needed", "Not finished")
+    else:
+        report = result.report
+        review = report["review_completion"]
+        stale = bool(result.completion_stale or report.get("focused_followup_re_review_required"))
+        finished = bool(review.get("completed_at")) and not stale
+        requests = [r for r in report.get("focused_followups", []) if r["status"] == "Current"]
+        stages = ("Evidence saved", "Source evaluations available", "Analyst review and gaps",
+                  "Focused vendor follow-up, only if necessary", "Provisional review and export")
+        states = ("Saved", "Available",
+                  "Needs re-review" if stale else ("Draft recorded" if report.get("analyst_actions") else "Review needed"),
+                  "Request recorded" if requests else "Only if needed",
+                  "Provisional review finished" if finished else "Not finished")
+        if stale:
+            next_action = "Review changed evidence or follow-up context, then finish the provisional review again."
+        elif finished:
+            next_action = "Download the assessment package. This is not a vendor or risk approval."
+        elif requests:
+            next_action = "Review the current focused question and create a local vendor invitation only if needed."
+        else:
+            next_action = "Inspect cited evidence and gaps; record a draft review or a necessary focused request."
+    e = lambda value: escape(str(value), quote=True)
+    return ('<section id="pilot-progress" aria-label="Assessment progress">'
+        '<h2>Assessment progress</h2>'
+        '<p>Suggested stages, not a compliance or control-approval score.</p>'
+        '<ol>' + ''.join(f'<li>{e(stage)} · {e(state)}</li>' for stage, state in zip(stages, states)) + '</ol>'
+        f'<p role="status"><strong>Suggested next action:</strong> {e(next_action)}</p>'
+        '<p>Review completion is provisional. It does not approve a vendor, confirm extracted '
+        'technical facts, accept risk, or set a residual-risk rating.</p></section>')
+
+
 def render_workspace(intake, result, csrf):
     """Render escaped server-rebuilt data; returned markup is no authorization."""
     if type(intake) is not Intake or (result is not None and type(result) is not ResumedAssessment):
@@ -424,6 +461,8 @@ def render_workspace(intake, result, csrf):
         f'v{e(policy["version"])} · Assessment {e(current.assessment_id)}</p>',
         f'<form method="post" action="/logout">{hidden(with_revision=False)}'
         '<button type="submit">Sign out</button></form>']
+    if result is None:
+        parts.append(_pilot_progress(None))
     if result is not None:
         parts.append('<details><summary>Update context or replace evidence</summary>')
     parts.extend([
@@ -453,6 +492,7 @@ def render_workspace(intake, result, csrf):
         return "\n".join(parts)
 
     report = result.report
+    parts.append(_pilot_progress(result))
     parts.extend([f'<h2>Saved assessment · revision {revision}</h2>',
         f'<p>Current evaluation date: {e(report["scope"]["as_of"])} · '
         f'{e(report["review_completion"]["status"])}</p>',
@@ -550,7 +590,9 @@ def render_workspace(intake, result, csrf):
     finish_disabled = ' disabled' if report.get('focused_followup_re_review_required') else ''
     parts.extend(['<h2>Finish and export</h2>',
         '<p>Finishing records this synthetic review. Open gaps and findings remain unresolved; '
-        'the vendor decision stays pending and numerical residual risk is unassessed.</p>',
+        'the vendor decision stays pending and numerical residual risk is unassessed. '
+        'Completing this provisional review does not approve the vendor, confirm controls, '
+        'accept risk, or authorize any residual-risk rating.</p>',
         f'<form method="post" action="/finish">{hidden()}'
         f'<button type="submit"{finish_disabled}>Finish review</button></form>',
         '<p><a href="/download.zip">Download assessment package</a> '
