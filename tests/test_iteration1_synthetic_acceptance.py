@@ -5,6 +5,7 @@ assurance, real vendor access, field accuracy, or governed risk approval.
 """
 from io import BytesIO
 from hashlib import sha256
+from html import escape
 import json
 from zipfile import ZipFile
 
@@ -63,7 +64,7 @@ def test_iteration1_single_journey_exception_gap_focused_response_resume_export(
 
     # A separate vendor identity answers the precise current question.
     invitation, invitation_page = _invite(pilot, "BCP-01", focused=True)
-    assert request["question"].encode() in invitation_page.body
+    assert escape(request["question"], quote=True).encode() in invitation_page.body
     _deliver(pilot, invitation, "vendor-dr-response.txt", originals["vendor-dr-response.txt"])
     updated = _saved(pilot)
     assert updated.completion is None
