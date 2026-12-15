@@ -6,6 +6,7 @@ on:
       - main
       - feature/m5-upload-assessment
       - feature/iteration1-combined-release-candidate
+      - feature/iteration1-guided-analyst-experience
   pull_request:
     branches:
       - main
@@ -39,6 +40,11 @@ jobs:
 
       - name: Verify independent PR70 assurance challenges
         run: pytest -q tests/test_pr70_citation_challenge.py tests/test_pr70_dr_duration_challenge.py tests/test_pr70_followup_boundary_challenge.py tests/test_pr70_section_context_challenge.py
+
+      - name: Compile and test guided analyst progress on SQLite
+        run: |
+          python -m py_compile app.py src/synthetic_analyst_workspace.py tests/test_iteration1_guided_progress.py tests/test_synthetic_analyst_pilot.py tests/test_focused_vendor_journey.py
+          pytest -q tests/test_iteration1_guided_progress.py
 
       - name: Compile and run Iteration 1 synthetic end-to-end acceptance
         env:
@@ -172,6 +178,11 @@ jobs:
 
       - name: Verify independent PR70 assurance challenges on PostgreSQL
         run: pytest -q tests/test_pr70_citation_challenge.py tests/test_pr70_dr_duration_challenge.py tests/test_pr70_followup_boundary_challenge.py tests/test_pr70_section_context_challenge.py
+
+      - name: Compile and test guided analyst progress on PostgreSQL
+        run: |
+          python -m py_compile app.py src/synthetic_analyst_workspace.py tests/test_iteration1_guided_progress.py tests/test_synthetic_analyst_pilot.py tests/test_focused_vendor_journey.py
+          pytest -q tests/test_iteration1_guided_progress.py
 
       - name: Compile and run Iteration 1 synthetic end-to-end acceptance on PostgreSQL
         env:
