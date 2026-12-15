@@ -400,7 +400,7 @@ def _pilot_progress(result):
         next_action = "Attach synthetic evidence and save to begin the assessment."
         stages = ("Start with evidence", "Evaluate sources", "Review gaps and findings",
                   "Resolve necessary vendor follow-up", "Finish provisional review and export")
-        complete = 0
+        states = ("Next", "Later", "Later", "Only if needed", "Not finished")
     else:
         report = result.report
         review = report["review_completion"]
@@ -409,7 +409,10 @@ def _pilot_progress(result):
         requests = [r for r in report.get("focused_followups", []) if r["status"] == "Current"]
         stages = ("Evidence saved", "Source evaluations available", "Analyst review and gaps",
                   "Focused vendor follow-up, only if necessary", "Provisional review and export")
-        complete = 2 + int(bool(report.get("analyst_actions"))) + int(bool(requests)) + int(finished)
+        states = ("Saved", "Available",
+                  "Needs re-review" if stale else ("Draft recorded" if report.get("analyst_actions") else "Review needed"),
+                  "Request recorded" if requests else "Only if needed",
+                  "Provisional review finished" if finished else "Not finished")
         if stale:
             next_action = "Review changed evidence or follow-up context, then finish the provisional review again."
         elif finished:
@@ -422,7 +425,7 @@ def _pilot_progress(result):
     return ('<section id="pilot-progress" aria-label="Assessment progress">'
         '<h2>Assessment progress</h2>'
         '<p>Suggested stages, not a compliance or control-approval score.</p>'
-        '<ol>' + ''.join(f'<li>{e(stage)}</li>' for stage in stages) + '</ol>'
+        '<ol>' + ''.join(f'<li>{e(stage)} · {e(state)}</li>' for stage, state in zip(stages, states)) + '</ol>'
         f'<p role="status"><strong>Suggested next action:</strong> {e(next_action)}</p>'
         '<p>Review completion is provisional. It does not approve a vendor, confirm extracted '
         'technical facts, accept risk, or set a residual-risk rating.</p></section>')
