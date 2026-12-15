@@ -481,6 +481,7 @@ def test_chromium_actual_forms_fresh_login_resume_and_download(pilot, tmp_path, 
                 pytest.fail(f"Browser sign-in did not reach the provider; sanitized HTTP trace: {requests}")
             page.locator('input[type="password"]').fill(PASSWORD)
             page.locator('form[action="/synthetic-idp/authorize"] button').click()
+            page.locator('#pilot-progress').get_by_text('Attach synthetic evidence and save', exact=False).wait_for()
             upload = page.locator('form[action="/save"]')
             upload.locator('input[type="file"]').set_input_files({
                 "name": "recovery-plan.txt", "mimeType": "text/plain", "buffer": _content(pilot)})
@@ -488,6 +489,7 @@ def test_chromium_actual_forms_fresh_login_resume_and_download(pilot, tmp_path, 
             upload.locator('select[name="requirement_id"]').select_option("BCP-01")
             upload.locator('input[name="observed_on"]').fill(pilot.ctx.clock[0].date().isoformat())
             upload.get_by_role("button", name="Save evidence and evaluate", exact=True).click()
+            page.locator('#pilot-progress').get_by_text('Inspect cited evidence and gaps', exact=False).wait_for()
             page.get_by_text("recovery-plan.txt · Line 1", exact=True).click()
             page.locator("blockquote pre").filter(has_text="Synthetic recovery plan").wait_for(state="visible")
             review = page.locator('form[action="/review"]')
@@ -506,6 +508,8 @@ def test_chromium_actual_forms_fresh_login_resume_and_download(pilot, tmp_path, 
             page.locator('form[action="/synthetic-idp/authorize"] button').click()
             history.wait_for(state="visible")
             page.get_by_role("button", name="Finish review", exact=True).click()
+            page.locator('#pilot-progress').get_by_text('Download the assessment package', exact=False).wait_for()
+            page.locator('#pilot-progress').get_by_text('does not approve a vendor', exact=False).wait_for()
             with page.expect_download() as downloading:
                 page.get_by_role("link", name="Download assessment package", exact=True).click()
             download = downloading.value
