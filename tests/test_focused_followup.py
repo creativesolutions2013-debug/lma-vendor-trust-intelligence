@@ -399,10 +399,10 @@ def test_strict_record_rejects_malformed_or_mutated_data(intake, field, value):
     assert current_followup(model, actions, [changed], "BCP-01") is None
 
 
-@pytest.mark.parametrize("old_generator", ["M7-focused-followup-1", "M7-focused-followup-2"])
+@pytest.mark.parametrize("old_generator", ["M7-focused-followup-1", "M7-focused-followup-2", "M7-focused-followup-3", "M7-focused-followup-4", "M7-focused-followup-5", "M7-focused-followup-6"])
 def test_historical_generator_remains_valid_but_cannot_authorize_current_request(intake, old_generator):
     model, actions, record = request(build_assessment(intake, (recovery(intake),)))
-    assert GENERATOR_VERSION == "M7-focused-followup-3"
+    assert GENERATOR_VERSION == "M7-focused-followup-7"
     old = dict(record, generator_version=old_generator)
     old["request_fingerprint"] = _digest({k: v for k, v in old.items() if k != "request_fingerprint"})
     detached = validate_followup(old)
