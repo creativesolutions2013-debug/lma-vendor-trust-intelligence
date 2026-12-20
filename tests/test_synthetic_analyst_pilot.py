@@ -28,7 +28,7 @@ import pytest
 from sqlalchemy import func, select, update
 
 from src.db import EngagementAccessGrant, Evidence, OrganizationMembership, SyntheticAssessmentRevision, SyntheticEvidenceObject
-from src.synthetic_analyst_pilot import PilotApplication, make_https_server
+from src.synthetic_analyst_pilot import PilotApplication, _cookies, make_https_server
 from src.synthetic_browser_auth import SyntheticPilotIdentity
 from src.synthetic_custody_guards import synthetic_custody_guard_statements
 from src.synthetic_revision_guards import synthetic_revision_guard_statements
@@ -245,6 +245,15 @@ def test_real_https_sign_in_upload_review_leave_fresh_login_resume_and_intact_re
     assert next(request["question"] for request in report["targeted_requests"]
                 if "BCP-01" in request["requirement_ids"]) == rationale
     assert _counts(pilot)[2] == 3
+
+
+def test_cookie_scope_preserves_pilot_validation_and_header_limits():
+    assert _cookies("other=a.b%20c; __Host-lma_anon=abc") == {"__Host-lma_anon": "abc"}
+    for invalid in ("__Host-lma_anon=a.b", "__Host-lma_vendor_session=a.b",
+                    "__Host-lma_binding=a; __Host-lma_binding=b", "other", "a=x; a=y",
+                    "other=" + "x" * 4091, "; ".join(f"k{i}=x" for i in range(13))):
+        with pytest.raises(ValueError):
+            _cookies(invalid)
 
 
 def test_https_cookie_transport_and_response_cache_controls(pilot):
@@ -473,7 +482,10 @@ def test_chromium_actual_forms_fresh_login_resume_and_download(pilot, tmp_path, 
             return result
         monkeypatch.setattr(pilot.app, "handle", observed)
         try:
-            page.goto(pilot.origin)
+            # Cookies are host scoped, including those from other loopback ports.
+            context.add_cookies([{"url": pilot.origin, "name": "other_app",
+                                  "value": "synthetic.v1%2Fdemo"}])
+            assert page.goto(pilot.origin).status == 200
             page.get_by_role("button", name="Sign in", exact=True).click()
             try:
                 page.locator('input[type="password"]').wait_for(timeout=5000)

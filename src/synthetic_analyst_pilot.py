@@ -61,10 +61,17 @@ def _cookies(value):
     result = {}
     if not value:
         return result
+    seen = set()
     for part in value.split(";"):
         name, separator, item = part.strip().partition("=")
-        if (not separator or name in result or not name or len(result) >= 12
-                or re.fullmatch(r"[A-Za-z0-9_=-]{1,256}", item) is None):
+        if not separator or name in seen or not name or len(seen) >= 12:
+            raise ValueError()
+        seen.add(name)
+        # Loopback cookies span ports. Discard unrelated cookie values before
+        # applying the stricter analyst and vendor credential format.
+        if not name.startswith("__Host-lma_"):
+            continue
+        if re.fullmatch(r"[A-Za-z0-9_=-]{1,256}", item) is None:
             raise ValueError()
         result[name] = item
     return result
