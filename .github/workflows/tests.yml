@@ -7,6 +7,7 @@ on:
       - feature/m5-upload-assessment
       - feature/iteration1-combined-release-candidate
       - feature/iteration1-guided-analyst-experience
+      - feature/iteration1-pilot-cookie-compatibility
   pull_request:
     branches:
       - main
