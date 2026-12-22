@@ -10,7 +10,7 @@ import json
 from zipfile import ZipFile
 
 from test_focused_vendor_journey import (
-    _RequestForms, _assert_export, _deliver, _invite, _record_request,
+    _assert_export, _deliver, _invite, _record_request,
     _saved, _seed, vendor_pilot,
 )
 from test_resumable_assessment import assessment_ctx  # fixture dependency for vendor_pilot
@@ -63,13 +63,26 @@ def test_iteration1_single_journey_exception_gap_focused_response_resume_export(
     assert report["risk"]["residual_score"] is None
     assert report["review_completion"]["vendor_approved"] is False
 
-    # Existing authorized flow requires the analyst to finish the initial review\n    # before issuing its focused, purpose-bound vendor invitation.\n    initial_finish = _Forms(pilot.client.request("GET", "/").body).forms["/finish"]\n    assert pilot.client.request("POST", "/finish", fields=initial_finish, follow=True).status == 200\n\n    # A separate vendor identity answers the precise current question.
+    # Record a real provisional completion so an unfinished review cannot
+    # satisfy the stale-completion check when the response arrives.
+    initial_finish = _Forms(pilot.client.request("GET", "/").body).forms["/finish"]
+    assert pilot.client.request("POST", "/finish", fields=initial_finish, follow=True).status == 200
+    initial = _saved(pilot)
+    assert initial.completion is not None and not initial.completion_stale
+    prior_fingerprint = initial.completion.fingerprint
+    assert initial.report["review_completion"]["snapshot_fingerprint"] == prior_fingerprint
+    assert initial.report["review_completion"]["vendor_approved"] is False
+
+    # A separate vendor identity answers the precise current question.
     invitation, invitation_page = _invite(pilot, "BCP-01", focused=True)
     assert escape(request["question"], quote=True).encode() in invitation_page.body
     _deliver(pilot, invitation, "vendor-dr-response.txt", originals["vendor-dr-response.txt"])
     updated = _saved(pilot)
     assert updated.completion is None
-    assert updated.completion_stale is True or updated.report["review_completion"]["completed_at"] is None
+    assert updated.completion_stale is True
+    assert updated.report["persistence"]["historical_completion"]["fingerprint"] == prior_fingerprint
+    assert updated.report["review_completion"]["completed_at"] is None
+    assert updated.report["review_completion"]["snapshot_fingerprint"] is None
     assert updated.report["focused_followups"][0]["status"] == "Stale context"
 
     # Finish only a *provisional* review and prove durable resume/export.
@@ -83,6 +96,11 @@ def test_iteration1_single_journey_exception_gap_focused_response_resume_export(
     assert response.status == 200
     finished = _assert_export(response.body, originals, request["question"], invitation)
     assert finished["review_completion"]["completed_at"] is not None
+    assert finished["review_completion"]["snapshot_fingerprint"]
+    assert finished["review_completion"]["snapshot_fingerprint"] != prior_fingerprint
+    assert finished["persistence"]["completion_stale"] is False
+    assert finished["review_completion"]["risk_accepted"] is False
+    assert finished["review_completion"]["technical_facts_confirmed_by_completion"] is False
     assert finished["risk"]["approved_risk"] is False
     assert finished["risk"]["residual_score"] is None
     assert finished["review_completion"]["vendor_approved"] is False
