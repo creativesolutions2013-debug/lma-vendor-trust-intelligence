@@ -288,6 +288,10 @@ def test_chromium_captured_vendor_tls_dr_focused_response_report_and_fresh_login
         vendor_context = browser.new_context()
         analyst, vendor = analyst_context.new_page(), vendor_context.new_page()
         try:
+            # Other loopback apps can set host cookies in either browser profile.
+            for context in (analyst_context, vendor_context):
+                context.add_cookies([{'url': pilot.origin, 'name': 'other_app',
+                                      'value': 'synthetic.v1%2Fdemo'}])
             _browser_login(analyst, pilot)
             analyst.locator('#pilot-progress').get_by_text('Attach synthetic evidence and save', exact=False).wait_for()
             form = analyst.locator('form[action="/save"]')
@@ -335,6 +339,12 @@ def test_chromium_captured_vendor_tls_dr_focused_response_report_and_fresh_login
             submit_and_capture(token, 'vendor-dr-response.txt')
             analyst.get_by_text('Earlier completion is stale. Review the changed context and explicitly finish again.', exact=True).wait_for()
             analyst.locator('#pilot-progress').get_by_text('Review changed evidence', exact=False).wait_for()
+            # Signing in again must not restore the superseded completion.
+            analyst.get_by_role('button', name='Sign out', exact=True).click()
+            _browser_login(analyst, pilot)
+            progress = analyst.locator('#pilot-progress')
+            progress.get_by_text('Review changed evidence', exact=False).wait_for()
+            assert 'Provisional review finished' not in progress.inner_text()
             analyst.get_by_text('Response captured; reassess the cited sources.', exact=False).wait_for()
             analyst.get_by_role('button', name='Finish review', exact=True).click()
             analyst.locator('#pilot-progress').get_by_text('Download the assessment package', exact=False).wait_for()

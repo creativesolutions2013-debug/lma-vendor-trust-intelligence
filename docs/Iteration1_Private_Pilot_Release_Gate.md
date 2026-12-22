@@ -2,6 +2,25 @@
 
 **Decision:** Iteration 1 is a private, synthetic, evidence-first **assessment pilot**. It is not a production tenant/vendor deployment, an autonomous AI assessor, or an authorized residual-risk approval system. Original roadmap (20 October 2026) is historical; implementation evidence here comes from inspected live main and PR #70 as of December 14, 2026.
 
+## Combined candidate verification
+
+PR #73 combines the assurance changes from #70 and the acceptance scenario from #72.
+PR #74 adds guided progress. PR #75 scopes cookie value checks to the pilot.
+Use the combined candidate for verification. The two original source branches
+have overlapping workflow edits.
+
+For the private walkthrough, use the exact loopback HTTPS origin printed by the
+pilot and forward the same local port through SSH. A refused connection occurs
+before the pilot receives a request. A rejected request is a separate result.
+Do not relax Host, Origin, certificate, session or CSRF checks to troubleshoot.
+Use separate synthetic analyst and vendor browser profiles.
+
+Complete a provisional review before capturing the focused response. Verify
+that the previous completion becomes stale and stays stale across a fresh
+sign-in. After explicit completion, the export must carry a new snapshot
+fingerprint with vendor approval, risk acceptance and technical confirmation
+all false. The original review remains historical.
+
 ## Verified starting point
 
 - Protected `main`: `ebaf8f3599b12e9fbd88ea4f8f21917a75469638` (merged PR #66, captured evidence and focused follow-up).
@@ -22,13 +41,13 @@
 | Response and reassessment | Targeted vendor response is captured, old request/review stales, prior originals preserved | Implemented in synthetic pilot |
 | Finish and export | Analyst completes *provisional* review, relogs, downloads exact originals/source-linked report | Implemented in synthetic pilot; **not governed vendor approval** |
 | Persisted risk decision | No AI/deterministic output activates governed residual risk or approves vendor | Guarded by assertions; a full authorized final risk sign-off is **not in this pilot** |
-| CI | Compile before focused test; complete SQLite/PostgreSQL, browser journey and schema migrations | **Pending new feature-branch CI** for this release gate |
+| CI | Compile before focused test; complete SQLite/PostgreSQL, browser journey and schema migrations | Check both jobs on the exact candidate commit |
 
 Run `tests/test_iteration1_synthetic_acceptance.py` in both SQLite and disposable PostgreSQL. Existing `tests/test_focused_vendor_journey.py` supplies the full Chromium role separation test. No live API, internet, customer data, or real vendor invitation is permitted.
 
 ## Remaining product gaps and smallest proposed slices
 
-**P0 / Release foundation — PR #70.** Recheck exact-head assurance source, tests and CI. Merge only with explicit owner authorization; the six corrected defects should not remain only in a draft if they are necessary for the publicized quality of the pilot. This branch does **not** import PR #70 or alter its history.
+**P0 / Release foundation — PR #70.** Recheck exact-head assurance source, tests and CI. Merge only with explicit owner authorization; the six corrected defects should not remain only in a draft if they are necessary for the publicized quality of the pilot. The combined candidate includes the corrections while the source PRs remain separate.
 
 **P0 / One product-facing pilot path.** Reuse the authenticated HTTPS synthetic workspace as the single **pilot** entry point, not Streamlit's unauthenticated demo state. Add a concise guided start/progress/readiness panel *inside the existing authorized workspace*, if browser walkthrough shows that analysts cannot understand current steps. Do not build another app or duplicate assessment storage. A full requester-originated multi-tenant intake is a **later** slice, not evidenced here.
 
@@ -51,4 +70,3 @@ Run `tests/test_iteration1_synthetic_acceptance.py` in both SQLite and disposabl
 - Run targeted acceptance, existing Chromium journey, complete SQLite and PostgreSQL suites, migration/schema verification, full GitHub Actions on exact head, then inspect complete diff.
 - **Accept only a private development pilot** if these gates pass. Do not merge automatically, change main, or claim production risk approval.
 - No evidence for quantitative field accuracy, question reduction, or analyst time savings exists from this new acceptance test; leave those metrics unmeasured.
-
