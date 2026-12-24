@@ -265,6 +265,23 @@ def test_history_cannot_gain_fact_confirmation_or_governed_meaning(original, mut
         state.encode_state(packet)
 
 
+def test_action_citations_beyond_preview_remain_validated_and_bounded(original):
+    _, _, _, packet = reviewed(original)
+    action = packet["actions"][0]
+    first = action["citations"][0]
+    action["citations"] = [dict(first, location=f"Line {n}") for n in range(1, 34)]
+    assert state.parse_state(state.encode_state(packet)) == packet
+    action["citations"][-1]["confirmed"] = True
+    with pytest.raises(ValueError, match="cannot confirm technical meaning"):
+        state.encode_state(packet)
+    action["citations"] = [first] * (state.MAX_ACTION_CITATIONS + 1)
+    with pytest.raises(ValueError, match="bounded state collection"):
+        state.encode_state(packet)
+    action["citations"] = [dict(first, quote="x" * 2000) for _ in range(33)]
+    with pytest.raises(ValueError, match="exceeds 64 KiB"):
+        state.encode_state(packet)
+
+
 def test_state_and_history_caps_deny_without_truncation(original):
     _, _, _, packet = reviewed(original)
     packet["actions"] = packet["actions"][:1] * (state.MAX_ACTIONS + 1)

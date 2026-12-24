@@ -78,6 +78,25 @@ def _saved(pilot):
     return pilot.app.workspace.resume(pilot.client.cookies[ANALYST_SESSION], pilot.identity)
 
 
+def _extended_exercise(content):
+    # The plan and exercise together put the material exclusion at citation 33.
+    entries = b''.join(f'Witness entry {i}: recovery console available.\n'.encode()
+                       for i in range(1, 21))
+    exclusion = b'Identity provider was excluded from the exercise.'
+    return content.replace(exclusion, entries + exclusion)
+
+
+def _assert_complete_request_history(report, originals):
+    request, = [a for a in report['analyst_actions'] if a['requirement_id'] == 'BCP-01']
+    citations = request['citations']
+    expected = [(name, line) for name in ('dr-policy.txt', 'vendor-dr-test.txt')
+                for line in originals[name].decode().splitlines()]
+    assert len(citations) == 33
+    assert [(c['filename'], c['quote']) for c in citations] == expected
+    assert citations[-1]['quote'] == 'Identity provider was excluded from the exercise.'
+    assert all(c['confirmed'] is False for c in citations)
+
+
 def _seed(pilot):
     page = pilot.client.login()
     originals = _sources(pilot)
@@ -159,6 +178,7 @@ def _assert_export(content, originals, question, token):
 def test_https_two_vendor_families_focused_response_staleness_and_resume(vendor_pilot):
     pilot = vendor_pilot
     _, originals = _seed(pilot)
+    originals['vendor-dr-test.txt'] = _extended_exercise(originals['vendor-dr-test.txt'])
     _vendor_login(pilot.vendor)
     for requirement, name in (('ENC-01', 'vendor-tls-scan.txt'), ('BCP-01', 'vendor-dr-test.txt')):
         token, _ = _invite(pilot, requirement)
@@ -175,6 +195,7 @@ def test_https_two_vendor_families_focused_response_staleness_and_resume(vendor_
     assert pilot.client.request('POST', '/review', fields=fields, follow=True).status == 200
     _record_request(pilot)
     result = _saved(pilot)
+    _assert_complete_request_history(result.report, originals)
     request, = result.report['focused_followups']
     question = request['question']
     assert request['status'] == 'Current' and 'RTO' not in question and 'RPO' not in question
@@ -194,7 +215,8 @@ def test_https_two_vendor_families_focused_response_staleness_and_resume(vendor_
     pilot.client.login()
     download = pilot.client.request('GET', '/download.zip')
     assert download.status == 200
-    _assert_export(download.body, originals, question, token)
+    report = _assert_export(download.body, originals, question, token)
+    _assert_complete_request_history(report, originals)
 
 
 @pytest.mark.parametrize('mutation', ['question', 'organization', 'draft', 'confirmation', 'replay', 'vendor'])
@@ -269,6 +291,7 @@ def test_chromium_captured_vendor_tls_dr_focused_response_report_and_fresh_login
         pytest.skip('Install Playwright to run the focused cross-role journey')
     executable = os.getenv('LMA_BROWSER_EXECUTABLE') or shutil.which('chromium') or shutil.which('google-chrome')
     originals = _sources(pilot)
+    originals['vendor-dr-test.txt'] = _extended_exercise(originals['vendor-dr-test.txt'])
     trace, original_handle = [], pilot.app.handle
 
     def observed(method, target, headers, body=b''):
@@ -356,6 +379,7 @@ def test_chromium_captured_vendor_tls_dr_focused_response_report_and_fresh_login
             destination = tmp_path / 'focused-vendor-assessment.zip'
             downloading.value.save_as(str(destination))
             report = _assert_export(destination.read_bytes(), originals, question, token)
+            _assert_complete_request_history(report, originals)
             assert report['review_completion']['completed_at'] is not None
             assert ANALYST_SESSION not in {item['name'] for item in vendor_context.cookies()}
             assert VENDOR_SESSION not in {item['name'] for item in analyst_context.cookies()}
