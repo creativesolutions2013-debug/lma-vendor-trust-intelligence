@@ -9,6 +9,7 @@ on:
       - feature/iteration1-guided-analyst-experience
       - feature/iteration1-pilot-cookie-compatibility
       - feature/iteration1-verify-stale-review
+      - feature/iteration1-preserve-review-citations
   pull_request:
     branches:
       - main

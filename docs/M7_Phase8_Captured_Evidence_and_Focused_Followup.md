@@ -77,6 +77,13 @@ immutable byte/hash/ownership guards remain unchanged. The saved-state limit is
 64 KiB, handoff metadata 4 KiB, and inventory four distinct UTF-8 TXT originals of
 at most 64 KiB each. Oversized state or provenance denies; nothing is truncated.
 
+The focused question preview shows at most 32 quotations. A saved analyst
+action retains every cited segment across the relevant originals, up to 128
+citations per action and the same 64 KiB limit for the entire revision.
+Long quotations or earlier reviews can exhaust that byte budget sooner.
+Older pilot builds reject actions with more than 32 citations. Use the updated
+reader when resuming a runtime containing those actions.
+
 Invitation creation, delivery, capture and append reconstruct current request
 bindings under fresh session/SQL/custody authorization. Browser fingerprints are
 comparison inputs, not tenant or evidence authority. Request identity includes

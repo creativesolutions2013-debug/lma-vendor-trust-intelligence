@@ -25,6 +25,9 @@ from src.upload_assessment import Intake, Upload, UploadAssessment, build_assess
 MAX_STATE_BYTES = 65536
 MAX_SOURCES = 4
 MAX_ACTIONS = 16
+# An action preserves every cited segment across the source inventory. The
+# 32-quote focused question preview is separate. MAX_STATE_BYTES still applies.
+MAX_ACTION_CITATIONS = 128
 MAX_NEED_REVIEWS = 32
 MAX_FOLLOWUPS = MAX_ACTIONS
 ENGINE_VERSION = "upload-assessment-v1"
@@ -184,7 +187,7 @@ def _validate(packet):
         _timestamp(action["recorded_at"])
         _text(action["customer_context"], 4096, empty=True)
         _text(action["threshold"], 4096, empty=True)
-        _list(action["citations"], 32)
+        _list(action["citations"], MAX_ACTION_CITATIONS)
         for citation in action["citations"]:
             _citation(citation)
     if version == 2:
